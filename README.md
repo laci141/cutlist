@@ -41,13 +41,10 @@ node --test tests/*.test.js
 
 ## Deploy
 
-Every push to `main` runs the tests and deploys to Cloudflare Pages
-(`.github/workflows/deploy.yml`). Only `index.html`, `src/` and a generated
-`version.json` are uploaded. The workflow needs two repository secrets:
-`CLOUDFLARE_API_TOKEN` (permission: Cloudflare Pages: Edit) and
-`CLOUDFLARE_ACCOUNT_ID`.
-
-Check the live version: `https://<your-pages-domain>/version.json`.
+Cloudflare Pages is connected to this GitHub repository (Git integration),
+like the other projects: every push to `main` is deployed automatically.
+No build step: framework preset *None*, build command empty, output directory
+empty (repository root). GitHub Actions only runs the tests.
 
 ## License
 
