@@ -134,6 +134,15 @@ export function createViewer(container, kitchen, opts = {}) {
     return mesh;
   }
 
+  /** Door handle centre: distance along the door height and from the opening edge. */
+  function handlePos(cab, doorH) {
+    const sp = cab.handleType === "bar" ? cab.handleSpacing : 0;
+    const top = Number.isFinite(cab.handleTop) ? cab.handleTop : 60;
+    const side = Number.isFinite(cab.handleSide) ? cab.handleSide : 35;
+    const vertical = cab.handleOrient !== "h";
+    return { vertical, along: Math.min(doorH - 10, vertical ? top + sp / 2 : top), across: vertical ? side : side + sp / 2 };
+  }
+
   /** Bar handle (2 posts) or knob, centred at (x, y) on a front of thickness tf. */
   function handle(parent, type, spacing, x, y, z, vertical) {
     if (type === "knob") {
@@ -198,7 +207,8 @@ export function createViewer(container, kitchen, opts = {}) {
     const yb = L; // carcass bottom
     // legs
     if (L > 0) {
-      const xs = W > 800 ? [50, W / 2, W - 50] : [50, W - 50];
+      const perSide = Math.max(2, Math.ceil((cab.legCount || (W > 800 ? 6 : 4)) / 2));
+      const xs = Array.from({ length: perSide }, (_, k) => 50 + ((W - 100) * k) / (perSide - 1));
       for (const lx of xs) for (const lz of [60, D - 60]) {
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, L * MM, 18), legMat);
         leg.position.set(lx * MM, (L / 2) * MM, (lz - D) * MM);
@@ -206,6 +216,7 @@ export function createViewer(container, kitchen, opts = {}) {
         g.add(leg);
       }
     }
+    if (cab.plinth > 0 && L > 0) box(g, 0, 0, -60, W, Math.min(cab.plinth, L), 16, m("front"), { key: "plinth", copy: 1, dir: [0, -0.6, 1], label: ((cab.labels || {}).plinth || [])[0] || "" });
     const zb = -D; // back face
     const lab = cab.labels || {};
     const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
@@ -255,8 +266,12 @@ export function createViewer(container, kitchen, opts = {}) {
         pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
         g.add(pivot);
         box(pivot, left ? 0 : -dw, yb + gap / 2, 1, dw, H - gap, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
-        const hy = cab.type === "wall" ? yb + 60 : yb + H - 70;
-        handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - 35 : -dw + 35, hy, 1 + tf, true);
+        // handle centre from the first hole (from top; wall units from bottom) and the side distance
+        const hp = handlePos(cab, H - gap);
+        const doorTop = yb + gap / 2 + H - gap;
+        const hy = cab.type === "wall" ? yb + gap / 2 + hp.along : doorTop - hp.along;
+        const hx = hp.across;
+        handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - hx : -dw + hx, hy, 1 + tf, hp.vertical);
         animated.push({ kind: "door", obj: pivot, target: left ? -DOOR_OPEN : DOOR_OPEN, value: 0 });
       }
     }

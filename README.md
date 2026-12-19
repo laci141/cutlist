@@ -32,6 +32,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Projects**: save several projects in the browser, open and delete them.
 - **Languages**: Hungarian, English, Romanian, German (HU / EN / RO / DE switch top right; remembers your choice, first visit follows the browser language).
 - **UI**: collapsible sidebar (`[`), drop-down modal windows, keyboard shortcuts (`N` part, `K` cabinet, `1`–`6` views, `?` help), glass-panel design for desktop and mobile.
+- Handles and legs: chips with an expandable panel (hole positions, adjustable legs, plinth), project defaults plus per-cabinet override — see [docs/fittings.md](docs/fittings.md)
 
 ## Cabinet assumptions
 
