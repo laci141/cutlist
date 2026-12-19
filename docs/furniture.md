@@ -1,0 +1,39 @@
+# Furniture templates
+
+The **Furniture** view (formerly Kitchen cabinets) groups templates by
+category. Every template creates its own parts, cutting plan, 3D model,
+drilling plan and hardware.
+
+| Category | Template | Default size W × H × D (mm) | Notes |
+|---|---|---|---|
+| Kitchen | base, drawer, sink, wall, tall | as before | see README |
+| Tables | Dining table | 1600 × 750 × 900 | common height 720–760 mm |
+| Tables | Desk | 1400 × 740 × 700 | common height 720–750 mm; modesty panel 400 mm |
+| Tables | Coffee table | 1100 × 420 × 600 | common height 400–480 mm; lower shelf |
+| Bedroom | Wardrobe | 1000 × 2200 × 600 | depth ≥ 580–600 mm for hanging; hat shelf 350 mm below the top, hanging rail |
+| Bedroom | Chest of drawers | 800 × 800 × 450 | 4 Blum drawers |
+| Bedroom | Bedside table | 450 × 450 × 400 | 2 Blum drawers |
+| Living room | Bookcase | 800 × 2000 × 300 | warning above ~800 mm inner width (shelf sag) |
+| Living room | TV unit | 1600 × 350 × 400 | 2 drawers on legs |
+| Other | Shoe cabinet | 800 × 1000 × 350 | 4 shelves, 2 doors |
+| Other | Custom box | 600 × 600 × 400 | free carcass |
+
+## Table construction
+
+- **Panel legs**: two side panels inset 50 mm from the ends and 50 mm front
+  and back, joined by a 100 mm rail (dining), a 400 mm modesty panel (desk)
+  or a lower shelf (coffee table). Tabletop on the "front" board, all edges
+  banded.
+- **Metal legs / wooden legs**: 4 bought legs; only the tabletop is cut.
+- **U-frame**: 2 bought metal frames; only the tabletop is cut.
+
+## Sources (sizes are common ranges, not a single standard)
+
+- Table and bedside sizes: https://www.bassettfurniture.com/blog/standard-furniture-dimensions.aspx,
+  https://www.castlery.com/uk/blog/coffee-table-dimensions
+- Office desks are covered by EN 527-1 (values in the paid standard):
+  https://standards.iteh.ai/catalog/standards/cen/51738233-9403-492c-8739-fea851976f11/en-527-1-2011
+- Wardrobe depth: https://www.homesandgardens.com/interior-design/bedrooms/how-deep-should-a-closet-be
+- Shelf sag (span depends on load; use a sag calculator for heavy loads):
+  https://www.finewoodworking.com/SkillsAndTechniques/SkillsAndTechniquesArticle.aspx?id=28101,
+  https://wiki.diyfaq.org.uk/index.php/Shelves

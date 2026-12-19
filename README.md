@@ -11,6 +11,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Oversize parts**: a piece longer than the board (e.g. a 5 m worktop) is cut into 2, 3… equal pieces to be joined, with a notice on the plan.
 - **Edge trim per board**: each board can override the global trim (worktops default to 0 mm).
 - **Saw kerf, edge trim, grain lock**: parts with a locked grain are never rotated on grained boards.
+- **Furniture templates**: kitchen units plus dining table, desk, coffee table (panel legs, metal legs, wooden legs or U-frame), wardrobe with hanging rail, chest of drawers, bedside table, bookcase (sag warning), TV unit, shoe cabinet and a custom box; category filter in the Furniture view. See [docs/furniture.md](docs/furniture.md).
 - **Kitchen cabinets**: base, drawer, sink, wall and tall units. All carcass, back and front parts are generated automatically (frameless / European construction).
 - **Materials per cabinet**: left side, right side, bottom/top/rails, shelves, back, fronts and an optional worktop can each use their own board and edge band; the inner width follows the real side thicknesses. Save a choice as the project default for new cabinets.
 - **Edge bands**: list of edge band types (thickness, price per metre); banding is totalled per type.

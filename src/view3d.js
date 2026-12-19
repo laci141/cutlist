@@ -185,9 +185,10 @@ export function createViewer(container, kitchen, opts = {}) {
   }
 
   /** One cabinet; origin = left-back-floor corner, front faces +z. */
-  function buildCabinet(cab, x0, y0) {
+  function buildCabinet(cab, x0, y0, z0 = 0) {
+    if (cab.category === "tables") return buildTable(cab, x0, z0);
     const g = new THREE.Group();
-    g.position.set(x0 * MM, y0 * MM, 0);
+    g.position.set(x0 * MM, y0 * MM, z0 * MM);
     g.userData.cabinet = cab;
     const { width: W, depth: D, height: H, legs: L } = cab;
     const th = cab.thick;
@@ -218,15 +219,23 @@ export function createViewer(container, kitchen, opts = {}) {
       box(g, th.sideL, yb + H - th.body, zb, iw, th.body, D, m("body"), tag("top", 1, [0, 1, 0]));
     }
     const loose = cab.shelves;
-    const shelves = loose + (cab.type === "tall" ? 1 : 0);
+    const shelves = loose + (cab.type === "tall" || cab.type === "wardrobe" ? 1 : 0);
     let looseNo = 0;
     for (let i = 1; i <= shelves; i++) {
-      const ys = yb + (H * i) / (shelves + 1);
-      const fixed = cab.type === "tall" && i === Math.ceil(shelves / 2);
+      // wardrobe: hat shelf 350 mm below the top, loose shelves spread below it
+      const ys = cab.type === "wardrobe" ? (i === shelves ? yb + H - 350 : yb + ((H - 350) * i) / shelves) : yb + (H * i) / (shelves + 1);
+      const fixed = (cab.type === "tall" && i === Math.ceil(shelves / 2)) || (cab.type === "wardrobe" && i === shelves);
       if (!fixed) looseNo += 1;
       box(g, th.sideL + 1, ys, zb + 20, iw - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", 1, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
     }
     box(g, 2, yb + 2, zb - th.back, W - 4, H - 4, th.back, m("back"), tag("back", 1, [0, 0, -1]));
+    if (cab.type === "wardrobe" && cab.rails > 0) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, (iw - 2) * MM, 20), steel);
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set((th.sideL + iw / 2) * MM, (yb + H - 350 - 60) * MM, (-D / 2) * MM);
+      rod.castShadow = true;
+      g.add(rod);
+    }
 
     const gap = cab.gap;
     const tf = th.front;
@@ -265,14 +274,63 @@ export function createViewer(container, kitchen, opts = {}) {
     if (cab.worktop) box(g, 0, yb + H, zb, W, th.worktop, D + 40, m("worktop"), tag("worktop", 1, [0, 1.6, 0]));
     root.add(g);
     cabinetGroups.push(g);
-    label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, y0 + L + H + (cab.worktop ? th.worktop : 0) + 90, 40);
+    label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, y0 + L + H + (cab.worktop ? th.worktop : 0) + 90, z0 + 40);
+  }
+
+  /** Table: top + panel legs with rail / modesty panel / lower shelf, or bought legs / U-frames. */
+  function buildTable(cab, x0, z0) {
+    const g = new THREE.Group();
+    g.position.set(x0 * MM, 0, z0 * MM);
+    g.userData.cabinet = cab;
+    const W = cab.width;
+    const D = cab.depth;
+    const Ht = cab.height;
+    const th = cab.thick;
+    const m = (role) => material(cab.boards[role], role);
+    const lab = cab.labels || {};
+    const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
+    const tTop = th.front;
+    const legH = Ht - tTop;
+    box(g, 0, legH, -D, W, tTop, D, m("front"), tag("tabletop", 1, [0, 1.4, 0]));
+    const lt = cab.legType || "panel";
+    if (lt === "panel") {
+      box(g, 50, 0, -D + 50, th.sideL, legH, D - 100, m("sideL"), tag(cab.sameSides !== false ? "leg" : "legL", 1, [-1, 0, 0]));
+      box(g, W - 50 - th.sideR, 0, -D + 50, th.sideR, legH, D - 100, m("sideR"), tag(cab.sameSides !== false ? "leg" : "legR", cab.sameSides !== false ? 2 : 1, [1, 0, 0]));
+      const span = W - 100 - th.sideL - th.sideR;
+      const xs = 50 + th.sideL;
+      if (cab.type === "diningTable") box(g, xs, legH - 100, -D / 2 - th.body / 2, span, 100, th.body, m("body"), tag("rail", 1, [0, -0.6, 0]));
+      else if (cab.type === "desk") box(g, xs, legH - 400, -D + 60, span, 400, th.body, m("body"), tag("modesty", 1, [0, 0, -1]));
+      else box(g, xs, 120, -D + 50, span, th.body, D - 100, m("body"), tag("lowerShelf", 1, [0, -0.8, 0]));
+    } else if (lt === "frame") {
+      for (const x of [60, W - 60 - 40]) {
+        for (const z of [-D + 60, -60 - 40]) box(g, x, 0, z, 40, legH, 40, legMat);
+        box(g, x, legH - 40, -D + 60, 40, 40, D - 120, legMat);
+        box(g, x, 0, -D + 60, 40, 20, D - 120, legMat);
+      }
+    } else {
+      const mat = lt === "wood" ? material({ id: "woodleg", name: "oak", color: "#b58a5a", grain: true }, "leg") : legMat;
+      for (const x of [60, W - 60 - 50]) for (const z of [-D + 60, -60 - 50]) box(g, x, 0, z, 50, legH, 50, mat);
+    }
+    root.add(g);
+    cabinetGroups.push(g);
+    label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, Ht + 90, z0 - D / 2);
   }
 
   // layout: floor row left to right, wall row above starting at x = 0
   let xf = 0;
   let xw = 0;
   let maxH = 0;
+  // non-kitchen furniture: one row 1.5 m in front of the kitchen, 300 mm apart
+  let xo = 0;
+  const FRONT_ROW = 1500;
   for (const cab of kitchen.cabinets) {
+    if (cab.category && cab.category !== "kitchen") {
+      const z = cab.category === "tables" ? FRONT_ROW + cab.depth : FRONT_ROW + cab.depth;
+      buildCabinet(cab, xo, 0, z);
+      xo += cab.width + 300;
+      maxH = Math.max(maxH, (cab.legs || 0) + cab.height + 40);
+      continue;
+    }
     if (cab.type === "wall") {
       buildCabinet(cab, xw, WALL_BOTTOM);
       xw += cab.width;
@@ -301,9 +359,10 @@ export function createViewer(container, kitchen, opts = {}) {
   let explodeT = 0;
   let exploded = false;
 
-  const run = Math.max(xf, xw, 600);
-  const center = new THREE.Vector3((run / 2) * MM, (maxH / 2) * MM, -0.28);
-  const size = Math.max(run, maxH) * MM;
+  const run = Math.max(xf, xw, xo - 300, 600);
+  const depthSpan = xo > 0 ? (xf || xw ? FRONT_ROW + 900 : 900) : 600;
+  const center = new THREE.Vector3((run / 2) * MM, (maxH / 2) * MM, xo > 0 && (xf || xw) ? (FRONT_ROW / 2) * MM : xo > 0 ? 1.1 : -0.28);
+  const size = Math.max(run, maxH, depthSpan) * MM;
   key.position.set(center.x - size * 0.6, size * 1.6 + 1, size * 1.4 + 1.2);
   key.target.position.copy(center);
   scene.add(key.target);
