@@ -688,8 +688,8 @@
         const front = { key: "drawerFront", copy: i + 1, name: "Drawer front", w: W - gap, h: fh, holes: [] };
         addHandle(front, cab, d, false, false);
         parts.push(front);
-        // drawer i counted from the top; its runner line sits above the opening's lower edge
-        const lower = H - (drawers - i - 1) * (fh + gap) - fh - gap / 2;
+        // drawer i counted from the top: lower edge of its opening, measured from the top
+        const lower = (i + 1) * (fh + gap) - gap / 2;
         const y = Math.round((lower - d.runnerHoleHeight) * 10) / 10;
         for (const side of [sideL, sideR]) for (const x of screws) side.holes.push({ kind: "runner", x, y, d: 5, depth: 13, check: true });
       }
