@@ -163,3 +163,26 @@ test("old cabinets without roles fall back to the classic boards", () => {
   const r = cabinetRoles({});
   assert.deepEqual([r.materials.sideL, r.materials.back, r.materials.front, r.edges.front], ["carcass", "back", "front", "eb-decor"]);
 });
+
+test("a piece longer than the board is split into equal pieces", () => {
+  const sheet = { length: 4100, width: 600, grain: true, trim: 0 };
+  const r = optimize([{ id: "w", name: "Worktop", length: 5000, width: 600, qty: 1, grain: true }], sheet, { kerf: 4, trim: 10 });
+  assert.equal(r.unplaced.length, 0);
+  const placed = r.sheets.flatMap((s) => s.placed);
+  assert.deepEqual(placed.map((p) => p.w).sort(), [2500, 2500]);
+  assert.deepEqual(placed.map((p) => p.name).sort(), ["Worktop (1/2)", "Worktop (2/2)"]);
+  assert.deepEqual(r.split, [{ partId: "w", name: "Worktop", pieces: 2 }]);
+});
+
+test("board trim overrides the global trim (worktop 0 mm)", () => {
+  const part = [{ id: "w", name: "Worktop", length: 800, width: 600, qty: 1 }];
+  const noTrim = optimize(part, { length: 4100, width: 600, grain: true, trim: 0 }, { kerf: 4, trim: 10 });
+  assert.equal(noTrim.unplaced.length, 0);
+  const globalTrim = optimize(part, { length: 4100, width: 600, grain: true }, { kerf: 4, trim: 10 });
+  assert.equal(globalTrim.unplaced.length, 1, "600 wide does not fit 600 - 2*10");
+});
+
+test("too wide pieces still stay unplaced", () => {
+  const r = optimize([{ id: "x", name: "X", length: 500, width: 3000, qty: 1, grain: true }], { length: 2800, width: 2070, grain: true }, { kerf: 4, trim: 10 });
+  assert.equal(r.unplaced.length, 1);
+});

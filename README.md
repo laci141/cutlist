@@ -8,6 +8,8 @@ No install, no account, no server: everything runs in the browser and is saved i
 
 - **Cutting plan**: guillotine (edge-to-edge) layouts that a panel saw or track saw can follow. The optimizer tries 32 strategies and keeps the layout with the fewest sheets and the biggest reusable offcut.
 - **Board thickness**: pick from a list (3–38 mm) or type any value such as 21 mm; Add board dialog with presets (chipboard, 21 mm décor, MDF, plywood, HDF). The carcass board thickness drives the cabinet part sizes.
+- **Oversize parts**: a piece longer than the board (e.g. a 5 m worktop) is cut into 2, 3… equal pieces to be joined, with a notice on the plan.
+- **Edge trim per board**: each board can override the global trim (worktops default to 0 mm).
 - **Saw kerf, edge trim, grain lock**: parts with a locked grain are never rotated on grained boards.
 - **Kitchen cabinets**: base, drawer, sink, wall and tall units. All carcass, back and front parts are generated automatically (frameless / European construction).
 - **Materials per cabinet**: left side, right side, bottom/top/rails, shelves, back, fronts and an optional worktop can each use their own board and edge band; the inner width follows the real side thicknesses. Save a choice as the project default for new cabinets.

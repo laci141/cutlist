@@ -80,7 +80,7 @@
    * Every cut runs edge to edge (guillotine), so a panel saw can follow it.
    */
   function packOnce(items, sheet, settings, sortKey, fitKey, split) {
-    const trim = Math.max(0, Number(settings.trim) || 0);
+    const trim = boardTrim(sheet, settings);
     const kerf = Math.max(0, Number(settings.kerf) || 0);
     const W = sheet.length - 2 * trim;
     const H = sheet.width - 2 * trim;
@@ -146,8 +146,50 @@
    * Tries every sort/fit/split combination and keeps the best layout:
    * fewest sheets, then the biggest single reusable offcut on the last sheet.
    */
+  /** Edge trim of a board: its own value (e.g. 0 for finished worktops) or the global setting. */
+  function boardTrim(sheet, settings) {
+    const own = sheet.trim;
+    if (own !== undefined && own !== null && own !== "" && Number.isFinite(Number(own))) return Math.max(0, Number(own));
+    return Math.max(0, Number(settings.trim) || 0);
+  }
+
+  /**
+   * A piece longer than the board is cut into 2, 3... equal pieces along its
+   * length (to be joined), as long as its width fits. Grain-locked pieces keep
+   * their direction; others may be split along whichever side fits.
+   */
+  function splitOversize(items, sheet, settings) {
+    const trim = boardTrim(sheet, settings);
+    const W = sheet.length - 2 * trim;
+    const H = sheet.width - 2 * trim;
+    const out = [];
+    const splitInfo = [];
+    for (const it of items) {
+      const locked = it.grain && sheet.grain;
+      if (orientations(it, locked, W, H).length) { out.push(it); continue; }
+      let n = 0;
+      if (it.h <= H) n = Math.ceil(it.w / W);
+      else if (!locked && it.w <= H) n = Math.ceil(it.h / W);
+      if (!n || n < 2) { out.push(it); continue; }
+      const alongW = it.h <= H;
+      for (let k = 1; k <= n; k++) {
+        out.push({
+          ...it,
+          name: `${it.name} (${k}/${n})`,
+          piece: k,
+          pieces: n,
+          w: alongW ? it.w / n : it.w,
+          h: alongW ? it.h : it.h / n,
+        });
+      }
+      if (it.copy === 1) splitInfo.push({ partId: it.partId, name: it.name, pieces: n });
+    }
+    return { items: out, splitInfo };
+  }
+
   function optimize(parts, sheet, settings) {
-    const items = expandParts(parts).filter((i) => i.w > 0 && i.h > 0);
+    const split0 = splitOversize(expandParts(parts).filter((i) => i.w > 0 && i.h > 0), sheet, settings);
+    const items = split0.items;
     let best = null;
     for (const sortKey of Object.keys(SORTS)) {
       for (const fitKey of Object.keys(FITS)) {
@@ -177,6 +219,7 @@
       totalArea: sheets.length * sheetArea,
       utilization: sheets.length ? used / (sheets.length * sheetArea) : 0,
       heuristic: best.heuristic,
+      split: split0.splitInfo,
     };
   }
 
@@ -367,6 +410,7 @@
 
   return {
     optimize,
+    boardTrim,
     expandParts,
     edgeLength,
     cabinetParts,
