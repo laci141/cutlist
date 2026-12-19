@@ -574,9 +574,9 @@
    */
   function downloadXlsx() {
     const sheets = [
-      { name: t("nav.parts"), rows: partsRows(round1) },
-      { name: t("nav.plan"), rows: layoutRows(round1) },
-      { name: t("nav.hardware"), rows: hardwareRows() },
+      { name: t("nav.parts"), rows: partsRows(round1), left: [0, 1] },
+      { name: t("nav.plan"), rows: layoutRows(round1), left: [0, 2] },
+      { name: t("nav.hardware"), rows: hardwareRows(), left: [0, 4] },
     ];
     let checked;
     let bytes;
