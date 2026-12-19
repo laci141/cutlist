@@ -207,6 +207,13 @@
     tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0 },
   };
 
+  // stable keys for translating generated part names in the UI
+  const PART_KEYS = {
+    Side: "side", Bottom: "bottom", "Top rail": "topRail", Top: "top",
+    "Fixed shelf": "fixedShelf", Shelf: "shelf", Back: "back", Door: "door",
+    "Drawer front": "drawerFront",
+  };
+
   const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
   const BAND_ALL = { L1: true, L2: true, W1: true, W2: true };
   const BAND_NONE = { L1: false, L2: false, W1: false, W2: false };
@@ -231,6 +238,7 @@
       if (qty <= 0 || length <= 0 || width <= 0) return;
       parts.push({
         name: `${label} · ${name}`,
+        partKey: PART_KEYS[name],
         length: Math.round(length * 10) / 10,
         width: Math.round(width * 10) / 10,
         qty,

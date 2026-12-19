@@ -14,6 +14,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Cost estimate**: price per sheet + edging price.
 - **Export**: cut list CSV and sheet layout CSV (Excel-friendly: `;` separator, UTF-8 BOM), printable cutting plan, printable part labels, project file (JSON).
 - **Projects**: save several projects in the browser, open and delete them.
+- **Languages**: Hungarian, English, Romanian, German (HU / EN / RO / DE switch top right; remembers your choice, first visit follows the browser language).
 - **UI**: collapsible sidebar (`[`), drop-down modal windows, keyboard shortcuts (`N` part, `K` cabinet, `1`–`6` views, `?` help), glass-panel design for desktop and mobile.
 
 ## Cabinet assumptions
