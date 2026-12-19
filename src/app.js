@@ -12,17 +12,33 @@
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
   const cabType = (k) => t("cab.type." + k);
-  const DEFAULT_MATS = ["carcass", "front", "back", "plywood"];
+  const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf"];
 
   /** Shows default board names in the current language unless the user renamed them. */
   function matName(m) {
     if (!m) return "";
     for (const id of DEFAULT_MATS) {
       const key = "mat." + id;
-      if (I18n.LANGS.some((l) => I18n.STRINGS[l][key] === m.name)) return t(key);
+      // default names follow the language and the board's real thickness
+      if (I18n.LANGS.some((l) => I18n.STRINGS[l][key] === m.name)) return t(key).replace(/^\d+(?:[.,]\d+)? mm/, `${fmtThick(m.thickness)} mm`);
     }
     return m.name;
   }
+
+  const fmtThick = (v) => String(Math.round(num(v) * 10) / 10).replace(".", I18n.lang() === "en" ? "." : ",");
+
+  /** Common board thicknesses (mm); stock is usually 18/19, others on request. */
+  const THICKNESSES = [3, 6, 8, 10, 12, 16, 18, 19, 21, 22, 25, 28, 38];
+
+  /** Board presets for the Add board dialog: name key, size, thickness, grain. */
+  const BOARD_PRESETS = [
+    { key: "carcass", length: 2800, width: 2070, thickness: 18, grain: false },
+    { key: "front", length: 2800, width: 2070, thickness: 18, grain: true },
+    { key: "decor21", length: 2800, width: 2070, thickness: 21, grain: true },
+    { key: "mdf", length: 2800, width: 2070, thickness: 19, grain: false },
+    { key: "plywood", length: 2500, width: 1250, thickness: 18, grain: true },
+    { key: "back", length: 2800, width: 2070, thickness: 3, grain: false },
+  ];
 
   /** Generated part names: "<cabinet> · <translated part>". */
   function partName(p) {
@@ -889,7 +905,7 @@
               <td><input class="name" data-f="name" value="${esc(matName(m))}" aria-label="${esc(t("f.name"))}"></td>
               <td><input data-f="length" inputmode="decimal" value="${m.length}" aria-label="${esc(t("f.length"))}"></td>
               <td><input data-f="width" inputmode="decimal" value="${m.width}" aria-label="${esc(t("f.width"))}"></td>
-              <td><input data-f="thickness" inputmode="decimal" value="${m.thickness}" aria-label="${esc(t("f.thickness"))}" style="min-width:56px"></td>
+              <td><input data-f="thickness" inputmode="decimal" list="thickList" value="${m.thickness}" aria-label="${esc(t("f.thickness"))}" style="min-width:70px"></td>
               <td><input type="checkbox" data-f="grain" ${m.grain ? "checked" : ""} aria-label="${esc(t("f.grain"))}"></td>
               <td><input data-f="price" inputmode="decimal" value="${m.price}" aria-label="${esc(t("f.pricePerSheet"))}"></td>
               <td>${["carcass", "front", "back"].includes(m.id) ? "" : `<button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: matName(m) }))}"><svg><use href="#i-close"/></svg></button>`}</td>
@@ -910,7 +926,8 @@
           <label class="field">${t("set.currency")}<input name="currency" value="${esc(s.currency)}" maxlength="5"></label>
         </form>
         <p class="hint">${t("set.hint")}</p>
-      </div>`;
+      </div>
+      <datalist id="thickList">${THICKNESSES.map((v) => `<option value="${v}"></option>`).join("")}</datalist>`;
 
     el.querySelectorAll("tr[data-id]").forEach((tr) => {
       const m = state.materials.find((x) => x.id === tr.dataset.id);
@@ -919,6 +936,8 @@
         if (f === "grain") m.grain = e.target.checked;
         else if (f === "name") m.name = e.target.value;
         else if (f) m[f] = Math.max(0, num(e.target.value));
+        // the carcass board drives the cabinet construction thickness
+        if (f === "thickness" && m.id === "carcass" && m.thickness > 0) state.settings.carcassThickness = m.thickness;
         commit();
       });
       tr.querySelector("[data-del]")?.addEventListener("click", () => {
@@ -927,14 +946,70 @@
         commit();
       });
     });
-    $("[data-add-mat]", el).addEventListener("click", () => {
-      state.materials.push({ id: uid(), name: t("mat.plywood"), length: 2500, width: 1250, thickness: 18, grain: true, price: 0 });
-      commit();
-    });
+    $("[data-add-mat]", el).addEventListener("click", () => boardDialog());
     $("#settingsForm", el).addEventListener("change", (e) => {
       const { name, value } = e.target;
       state.settings[name] = name === "currency" ? value.trim() : Math.max(0, num(value));
+      if (name === "carcassThickness") {
+        const carcass = state.materials.find((x) => x.id === "carcass");
+        if (carcass && state.settings.carcassThickness > 0) carcass.thickness = state.settings.carcassThickness;
+      }
       commit();
+    });
+  }
+
+  /** Add board dialog: preset type, thickness from the list or typed, size, grain, price. */
+  function boardDialog() {
+    const first = BOARD_PRESETS[0];
+    const presetName = (pr, thick) => t("mat." + pr.key).replace(/^\d+(?:[.,]\d+)? mm/, `${fmtThick(thick)} mm`);
+    const { form } = openModal({
+      title: t("board.addTitle"),
+      submitLabel: t("btn.addBoard"),
+      body: `
+        <div class="grid cols-2">
+          <label class="field" style="grid-column:1/-1">${t("board.preset")}<select name="preset">${BOARD_PRESETS.map((pr, i) => `<option value="${i}">${esc(t("mat." + pr.key))} · ${pr.length} × ${pr.width}</option>`).join("")}</select></label>
+          <label class="field">${t("f.thicknessMm")}<input name="thickness" inputmode="decimal" list="thickListDlg" value="${first.thickness}"></label>
+          <label class="field">${t("f.pricePerSheet")}<input name="price" inputmode="decimal" value="0"></label>
+          <label class="field">${t("f.lengthMm")}<input name="length" inputmode="decimal" value="${first.length}"></label>
+          <label class="field">${t("f.widthMm")}<input name="width" inputmode="decimal" value="${first.width}"></label>
+          <label class="field" style="grid-column:1/-1">${t("f.name")}<input name="name" value="${esc(presetName(first, first.thickness))}"></label>
+        </div>
+        <datalist id="thickListDlg">${THICKNESSES.map((v) => `<option value="${v}"></option>`).join("")}</datalist>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" name="grain" ${first.grain ? "checked" : ""}> ${t("board.grain")}</label>
+        <p class="hint">${t("board.hint")}</p>`,
+      onSubmit(form) {
+        const f = new FormData(form);
+        const board = {
+          id: uid(),
+          name: String(f.get("name")).trim() || t("btn.addBoard"),
+          length: num(f.get("length")),
+          width: num(f.get("width")),
+          thickness: num(f.get("thickness")),
+          grain: f.get("grain") === "on",
+          price: Math.max(0, num(f.get("price"))),
+        };
+        if (board.length <= 0 || board.width <= 0 || board.thickness <= 0) {
+          toast(t("board.sizeError"));
+          return false;
+        }
+        state.materials.push(board);
+        commit();
+        toast(t("board.added", { name: board.name }));
+      },
+    });
+    let nameTouched = false;
+    form.name.addEventListener("input", () => { nameTouched = true; });
+    const pr = () => BOARD_PRESETS[Number(form.preset.value)];
+    form.preset.addEventListener("change", () => {
+      const p = pr();
+      form.thickness.value = p.thickness;
+      form.length.value = p.length;
+      form.width.value = p.width;
+      form.grain.checked = p.grain;
+      if (!nameTouched) form.name.value = presetName(p, p.thickness);
+    });
+    form.thickness.addEventListener("input", () => {
+      if (!nameTouched && num(form.thickness.value) > 0) form.name.value = presetName(pr(), form.thickness.value);
     });
   }
 
