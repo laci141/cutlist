@@ -185,10 +185,12 @@ export function createViewer(container, kitchen, opts = {}) {
   }
 
   /** One cabinet; origin = left-back-floor corner, front faces +z. */
-  function buildCabinet(cab, x0, y0, z0 = 0) {
+  function buildCabinet(cab, x0, y0, z0 = 0, rotDeg = 0) {
     if (cab.category === "tables") return buildTable(cab, x0, z0);
     const g = new THREE.Group();
     g.position.set(x0 * MM, y0 * MM, z0 * MM);
+    g.rotation.y = THREE.MathUtils.degToRad(rotDeg);
+    g.updateMatrixWorld(true);
     g.userData.cabinet = cab;
     const { width: W, depth: D, height: H, legs: L } = cab;
     const th = cab.thick;
@@ -239,10 +241,15 @@ export function createViewer(container, kitchen, opts = {}) {
 
     const gap = cab.gap;
     const tf = th.front;
-    if (cab.doors > 0) {
-      const dw = (W - gap * cab.doors) / cab.doors;
-      for (let i = 0; i < cab.doors; i++) {
-        const left = cab.doors === 1 ? true : i % 2 === 0;
+    // corner units: one door on the open part; blind corner gets a plain panel behind the next run
+    const corner = cab.type === "cornerL" || cab.type === "cornerBlind";
+    const blind = cab.type === "cornerBlind" ? cab.blind || D + 40 : cab.type === "cornerL" ? D : 0;
+    if (cab.type === "cornerBlind") box(g, W - blind + gap / 2, yb + gap / 2, 1, blind - gap, H - gap, tf, m("body"));
+    const nDoors = corner ? 1 : cab.doors;
+    if (nDoors > 0) {
+      const dw = corner ? W - blind - gap : (W - gap * nDoors) / nDoors;
+      for (let i = 0; i < nDoors; i++) {
+        const left = nDoors === 1 ? true : i % 2 === 0;
         const xd = gap / 2 + i * (dw + gap);
         const pivot = new THREE.Group();
         pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
@@ -274,7 +281,31 @@ export function createViewer(container, kitchen, opts = {}) {
     if (cab.worktop) box(g, 0, yb + H, zb, W, th.worktop, D + 40, m("worktop"), tag("worktop", 1, [0, 1.6, 0]));
     root.add(g);
     cabinetGroups.push(g);
-    label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, y0 + L + H + (cab.worktop ? th.worktop : 0) + 90, z0 + 40);
+    // label above the cabinet centre, in world space (the group may be rotated)
+    const lp = g.localToWorld(new THREE.Vector3((W / 2) * MM, (L + H + (cab.worktop ? th.worktop : 0) + 90) * MM, 0.04));
+    label(`${cab.name} · ${Math.round(W)}`, lp.x / MM, lp.y / MM, lp.z / MM);
+    if (cab.type === "cornerL") cornerLeg(g, cab);
+  }
+
+  /** Second leg of an L-corner unit: carcass box and door on the inner face of wall B. */
+  function cornerLeg(g, cab) {
+    const W = cab.width;
+    const D = cab.depth;
+    const H = cab.height;
+    const L = cab.legs;
+    const th = cab.thick;
+    const m = (role) => material(cab.boards[role], role);
+    const legLen = W - D; // leg along wall B, in front of the A part
+    box(g, W - D, L, 0, D, th.body, legLen, m("body"));
+    box(g, W - D, L, legLen - th.sideR, D, H, th.sideR, m("sideR"));
+    box(g, W - D, L + H - th.body, 0, D, th.body, 100, m("body"));
+    box(g, W, L + 2, -D, th.back, H - 4, W, m("back"));
+    const pivot = new THREE.Group();
+    pivot.position.set((W - D) * MM, 0, (legLen - cab.gap / 2) * MM);
+    g.add(pivot);
+    box(pivot, -1 - th.front, L + cab.gap / 2, -(legLen - cab.gap), th.front, H - cab.gap, legLen - cab.gap, m("front"));
+    handle(pivot, cab.handleType, cab.handleSpacing, -1 - th.front - 30, L + H - 70, -(legLen - cab.gap) + 35, true);
+    animated.push({ kind: "door", obj: pivot, target: -DOOR_OPEN, value: 0 });
   }
 
   /** Table: top + panel legs with rail / modesty panel / lower shelf, or bought legs / U-frames. */
@@ -316,36 +347,86 @@ export function createViewer(container, kitchen, opts = {}) {
     label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, Ht + 90, z0 - D / 2);
   }
 
-  // layout: floor row left to right, wall row above starting at x = 0
+  // layout: kitchen units at their planned place (origin, rotation), walls,
+  // openings and one-piece worktops from the layout; other furniture in a row in front
+  const lay = kitchen.layout || null;
+  let maxH = 0;
+  let xo = 0;
+  const FRONT_ROW = (lay && lay.bounds ? lay.bounds.h : 600) + 1500;
   let xf = 0;
   let xw = 0;
-  let maxH = 0;
-  // non-kitchen furniture: one row 1.5 m in front of the kitchen, 300 mm apart
-  let xo = 0;
-  const FRONT_ROW = 1500;
   for (const cab of kitchen.cabinets) {
     if (cab.category && cab.category !== "kitchen") {
-      const z = cab.category === "tables" ? FRONT_ROW + cab.depth : FRONT_ROW + cab.depth;
-      buildCabinet(cab, xo, 0, z);
+      buildCabinet(cab, xo, 0, FRONT_ROW + cab.depth);
       xo += cab.width + 300;
       maxH = Math.max(maxH, (cab.legs || 0) + cab.height + 40);
       continue;
     }
-    if (cab.type === "wall") {
-      buildCabinet(cab, xw, WALL_BOTTOM);
-      xw += cab.width;
-      maxH = Math.max(maxH, WALL_BOTTOM + cab.height);
-    } else {
-      buildCabinet(cab, xf, 0);
-      xf += cab.width;
-      maxH = Math.max(maxH, cab.legs + cab.height + 40);
+    const pl = cab.place;
+    if (pl) buildCabinet(cab, pl.origin[0], pl.y, pl.origin[1], pl.rot);
+    else if (cab.type === "wall") { buildCabinet(cab, xw, WALL_BOTTOM); xw += cab.width; }
+    else { buildCabinet(cab, xf, 0); xf += cab.width; }
+    maxH = Math.max(maxH, cab.type === "wall" ? (pl ? pl.y : WALL_BOTTOM) + cab.height : cab.legs + cab.height + 40);
+  }
+  const wallGroup = new THREE.Group();
+  scene.add(wallGroup);
+  if (lay) {
+    const wallMat = new THREE.MeshStandardMaterial({ color: "#3a4566", roughness: 0.95, transparent: true, opacity: 0.38, depthWrite: false });
+    const glass = new THREE.MeshStandardMaterial({ color: "#7dd3fc", roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.35, depthWrite: false });
+    const WH = lay.wallHeight || 2600;
+    const T = 100;
+    for (const w of lay.walls) {
+      const horizontal = w.y1 === w.y2;
+      const len = horizontal ? w.x2 - w.x1 : w.y2 - w.y1;
+      const outward = w.id === "A" ? -T : w.id === "C" ? -T : 0; // A and C: behind the line; B: beyond the line
+      const ops = (lay.openings || []).filter((o) => o.wall === w.id).sort((a, b) => a.from - b.from);
+      // wall pieces between and around the openings
+      const seg = (from, to, y0, y1) => {
+        if (to - from <= 0 || y1 - y0 <= 0) return;
+        if (horizontal) box(wallGroup, w.x1 + from, y0, w.y1 + (w.id === "A" ? -T : 0), to - from, y1 - y0, T, wallMat);
+        else box(wallGroup, w.x1 + (w.id === "C" ? -T : 0), y0, w.y1 + from, T, y1 - y0, to - from, wallMat);
+      };
+      let cur = 0;
+      for (const o of ops) {
+        const f = Math.max(0, o.from);
+        const t2 = Math.min(len, o.from + o.width);
+        seg(cur, f, 0, WH);
+        const bottom = o.type === "door" ? 0 : o.sill;
+        const top = Math.min(WH, bottom + o.height);
+        seg(f, t2, 0, bottom);
+        seg(f, t2, top, WH);
+        if (o.type !== "door") {
+          if (horizontal) box(wallGroup, w.x1 + f, bottom, w.y1 + (w.id === "A" ? -T / 2 : T / 2), t2 - f, top - bottom, 8, glass);
+          else box(wallGroup, w.x1 + (w.id === "C" ? -T / 2 : T / 2), bottom, w.y1 + f, 8, top - bottom, t2 - f, glass);
+        }
+        cur = t2;
+      }
+      seg(cur, len, 0, WH);
+      void outward;
     }
+    // one-piece worktops
+    const topMat = material(kitchen.worktopBoard || { id: "wt", name: "worktop" }, "worktop");
+    for (const r of lay.runs || []) {
+      const y = r.top || 840;
+      const t = r.thickness || 38;
+      if (r.wall === "A") box(root, r.from, y, 0, r.length, t, r.depth, topMat);
+      else if (r.wall === "B" && lay.shape !== "galley") box(root, lay.walls.find((w) => w.id === "B").x1 - r.depth, y, r.from, r.depth, t, r.length, topMat);
+      else if (r.wall === "C") box(root, 0, y, r.from, r.depth, t, r.length, topMat);
+      else if (r.wall === "B") box(root, r.from, y, lay.galleyY - r.depth, r.length, t, r.depth, topMat);
+      else box(root, r.from, y, lay.islandFront - 40, r.length, t, r.depth, topMat);
+    }
+    maxH = Math.max(maxH, lay.walls.length ? WH : 0);
+    xf = Math.max(xf, lay.bounds.w);
   }
   // exploded view: every tagged panel moves along its direction, cabinets spread apart
   const explodeLabels = new THREE.Group();
   explodeLabels.visible = false;
   scene.add(explodeLabels);
-  cabinetGroups.forEach((cg, idx) => { cg.userData.home = cg.position.clone(); cg.userData.spread = (idx - (cabinetGroups.length - 1) / 2) * 0.25; });
+  cabinetGroups.forEach((cg, idx) => {
+    cg.userData.home = cg.position.clone();
+    cg.userData.spread = (idx - (cabinetGroups.length - 1) / 2) * 0.25;
+    cg.userData.axis = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), cg.rotation.y);
+  });
   for (const mesh of tagged) {
     mesh.userData.home = mesh.position.clone();
     const [dx, dy, dz] = mesh.userData.tag.dir;
@@ -360,8 +441,9 @@ export function createViewer(container, kitchen, opts = {}) {
   let exploded = false;
 
   const run = Math.max(xf, xw, xo - 300, 600);
-  const depthSpan = xo > 0 ? (xf || xw ? FRONT_ROW + 900 : 900) : 600;
-  const center = new THREE.Vector3((run / 2) * MM, (maxH / 2) * MM, xo > 0 && (xf || xw) ? (FRONT_ROW / 2) * MM : xo > 0 ? 1.1 : -0.28);
+  const kitchenDepth = lay && lay.bounds ? lay.bounds.h : 600;
+  const depthSpan = xo > 0 ? FRONT_ROW + 900 : kitchenDepth;
+  const center = new THREE.Vector3((run / 2) * MM, (Math.min(maxH, 2400) / 2) * MM, (depthSpan / 2) * MM * (xo > 0 || kitchenDepth > 700 ? 1 : 0) - (xo > 0 || kitchenDepth > 700 ? 0 : 0.28));
   const size = Math.max(run, maxH, depthSpan) * MM;
   key.position.set(center.x - size * 0.6, size * 1.6 + 1, size * 1.4 + 1.2);
   key.target.position.copy(center);
@@ -413,7 +495,7 @@ export function createViewer(container, kitchen, opts = {}) {
     openT = THREE.MathUtils.clamp(openT + (open ? dt : -dt) / 0.9, 0, 1);
     explodeT = THREE.MathUtils.clamp(explodeT + (exploded ? dt : -dt) / 0.9, 0, 1);
     const ek = ease(explodeT);
-    for (const cg of cabinetGroups) cg.position.x = cg.userData.home.x + cg.userData.spread * ek;
+    for (const cg of cabinetGroups) cg.position.copy(cg.userData.home).addScaledVector(cg.userData.axis, cg.userData.spread * ek);
     for (const mesh of tagged) mesh.position.copy(mesh.userData.home).addScaledVector(mesh.userData.dirV, ek);
     explodeLabels.visible = ek > 0.6;
     if (explodeLabels.visible) {
@@ -483,6 +565,7 @@ export function createViewer(container, kitchen, opts = {}) {
       drawerSteel.opacity = xray ? 0.4 : 1;
       return xray;
     },
+    toggleWalls() { wallGroup.visible = !wallGroup.visible; return wallGroup.visible; },
     toggleLabels() { showLabels = !showLabels; labels.visible = showLabels; return showLabels; },
     toggleAuto() { auto = !auto; return auto; },
     view,
