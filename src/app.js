@@ -8,7 +8,7 @@
   const STORE_LANG = "cutlist.lang.v1";
 
   const t = I18n.t;
-  const VIEWS = ["plan", "parts", "kitchen", "view3d", "hardware", "materials", "edging", "projects"];
+  const VIEWS = ["plan", "parts", "kitchen", "view3d", "drill", "hardware", "materials", "edging", "projects"];
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
   const cabType = (k) => t("cab.type." + k);
@@ -792,6 +792,7 @@
 
   function printMode(mode) {
     if (mode === "labels") renderLabels();
+    else if (mode === "drill") go("drill");
     else go("plan");
     document.body.classList.add("print-" + mode);
     const done = () => {
@@ -1628,6 +1629,128 @@
     document.onwebkitfullscreenchange = onFs;
   }
 
+  // ------------------------------------------------------------------ drilling plan
+
+  const DRILL_COLORS = { cup: "#f59e0b", plate: "#38bdf8", pin: "#22c55e", handle: "#f43f5e", runner: "#a855f7" };
+  let drillFilter = "";
+
+  /** Drilling plan of every cabinet with cut-plan labels on the parts. */
+  function drillPlans() {
+    const labels = cutLabels();
+    return state.cabinets.map((c) => {
+      const plan = Cutlist.drillPlan(c, partSettings(), state.materials);
+      const lab = labels[c.id] || {};
+      for (const p of plan.parts) {
+        if (p.key === "sideL") p.label = (lab.side || [])[0] || (lab.sideL || [])[0] || "";
+        else if (p.key === "sideR") p.label = (lab.side || [])[1] || (lab.sideR || [])[0] || "";
+        else p.label = (lab[p.key] || [])[(p.copy || 1) - 1] || "";
+      }
+      return { cab: c, name: c.name, plan };
+    });
+  }
+
+  const holeName = (h) => t("dr.h." + h.kind);
+  const holeSize = (h) => (h.through ? `Ø${h.d} ${t("dr.through")}` : `Ø${h.d} × ${h.depth}`);
+
+  /** Part drawing: outline, holes by colour, dimension lines to the first hole of each kind. */
+  function drillSvg(p) {
+    const pad = 46;
+    const sc = Math.min(340 / p.w, 420 / p.h);
+    const w = p.w * sc;
+    const h = p.h * sc;
+    const X = (v) => pad + v * sc;
+    const Y = (v) => pad + v * sc;
+    let out = `<rect x="${pad}" y="${pad}" width="${w}" height="${h}" fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.65)" stroke-width="1.4"/>`;
+    out += `<line x1="${pad}" x2="${pad + w}" y1="${pad - 16}" y2="${pad - 16}" stroke="#9aa8bd"/><text x="${pad + w / 2}" y="${pad - 22}" fill="#9aa8bd" font-size="11" text-anchor="middle">${fmt(p.w, 1)}</text>`;
+    out += `<line x1="${pad - 16}" x2="${pad - 16}" y1="${pad}" y2="${pad + h}" stroke="#9aa8bd"/><text x="${pad - 22}" y="${pad + h / 2}" fill="#9aa8bd" font-size="11" text-anchor="middle" transform="rotate(-90 ${pad - 22} ${pad + h / 2})">${fmt(p.h, 1)}</text>`;
+    const seen = new Set();
+    for (const hole of p.holes) {
+      if (seen.has(hole.kind)) continue;
+      seen.add(hole.kind);
+      const c = "#fcd34d";
+      out += `<line x1="${pad}" x2="${X(hole.x)}" y1="${Y(hole.y)}" y2="${Y(hole.y)}" stroke="${c}" stroke-dasharray="3 3"/><text x="${pad + 3}" y="${Y(hole.y) - 3}" fill="${c}" font-size="10">${fmt(hole.x, 1)}</text>`;
+      out += `<line x1="${X(hole.x)}" x2="${X(hole.x)}" y1="${pad}" y2="${Y(hole.y)}" stroke="${c}" stroke-dasharray="3 3"/><text x="${X(hole.x) + 3}" y="${pad + 11}" fill="${c}" font-size="10">${fmt(hole.y, 1)}</text>`;
+    }
+    for (const hole of p.holes) out += `<circle cx="${X(hole.x)}" cy="${Y(hole.y)}" r="${Math.max(2.2, (hole.d / 2) * sc)}" fill="${DRILL_COLORS[hole.kind]}" fill-opacity=".9" stroke="#fff" stroke-width=".7"><title>${esc(holeName(hole))} ${esc(holeSize(hole))} · x ${fmt(hole.x, 1)} · y ${fmt(hole.y, 1)}</title></circle>`;
+    return `<svg class="drill-svg" viewBox="0 0 ${w + pad * 2} ${h + pad * 2}" style="--pw:${((p.w + 2 * pad / sc) / 5).toFixed(1)}mm" role="img" aria-label="${esc(p.name)}">${out}</svg>`;
+  }
+
+  /** Hole table of a part: one row per kind with count and coordinates. */
+  function drillTable(p) {
+    const kinds = [...new Set(p.holes.map((h) => h.kind))];
+    return `<div class="table-wrap"><table class="drill-table"><thead><tr><th>${t("dr.hole")}</th><th>${t("info.size")}</th><th class="num">${t("f.qty")}</th><th>x / y (mm)</th></tr></thead><tbody>${kinds.map((k) => {
+      const hs = p.holes.filter((h) => h.kind === k);
+      const xs = [...new Set(hs.map((h) => fmt(h.x, 1)))].join(", ");
+      const ys = [...new Set(hs.map((h) => fmt(h.y, 1)))];
+      const yText = ys.length > 6 ? `${ys[0]} … ${ys[ys.length - 1]} (${ys.length})` : ys.join(", ");
+      return `<tr><td><i class="dot" style="background:${DRILL_COLORS[k]}"></i>${esc(holeName(hs[0]))}${hs.some((h) => h.check) ? " ⚠" : ""}</td><td>${esc(holeSize(hs[0]))}</td><td class="num">${hs.length}</td><td>x: ${xs}<br>y: ${yText}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  }
+
+  function renderDrill() {
+    const el = $("#view-drill");
+    if (!state.cabinets.length) {
+      el.innerHTML = `<div class="glass-panel empty"><h2>${t("nav.drill")}</h2><p>${t("v3.empty")}</p></div>`;
+      return;
+    }
+    const s = state.settings;
+    const plans = drillPlans();
+    if (drillFilter && !plans.some((x) => x.cab.id === drillFilter)) drillFilter = "";
+    const shown = plans.filter((x) => !drillFilter || x.cab.id === drillFilter);
+    const hingePreset = [100, 80].includes(num(s.hingeOffset, 100)) ? String(num(s.hingeOffset, 100)) : "custom";
+    const anyRunner = shown.some((x) => x.plan.parts.some((p) => p.holes.some((h) => h.kind === "runner")));
+    el.innerHTML = `
+      <div class="glass-panel no-print">
+        <div class="material-head"><h2>${t("nav.drill")}</h2>
+          <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" type="button" data-drill="print">${t("dr.print")}</button>
+            <button class="btn primary" type="button" data-drill="dxf">${t("dr.dxf")}</button>
+          </span></div>
+        <div class="filter-bar" style="padding:0">
+          <button type="button" class="chip${drillFilter ? "" : " on"}" data-dfilter="">${t("plan.all")}</button>
+          ${plans.map((x) => `<button type="button" class="chip${drillFilter === x.cab.id ? " on" : ""}" data-dfilter="${esc(x.cab.id)}">${esc(x.name)}</button>`).join("")}
+        </div>
+        <form class="grid cols-4" id="drillForm" style="margin-top:14px">
+          <label class="field">${t("dr.hingeOffset")}<select name="hingePreset"><option value="100" ${hingePreset === "100" ? "selected" : ""}>100 mm</option><option value="80" ${hingePreset === "80" ? "selected" : ""}>80 mm</option><option value="custom" ${hingePreset === "custom" ? "selected" : ""}>${t("dr.custom")}</option></select></label>
+          <label class="field" ${hingePreset === "custom" ? "" : "hidden"}>${t("dr.hingeOffsetMm")}<input name="hingeOffset" inputmode="decimal" value="${num(s.hingeOffset, 100)}"></label>
+          <label class="field">${t("dr.boring")}<input name="hingeBoring" inputmode="decimal" value="${num(s.hingeBoring, 5)}"></label>
+          <label class="field">${t("dr.handleInset")}<input name="handleInset" inputmode="decimal" value="${num(s.handleInset, 35)}"></label>
+          <label class="field">${t("dr.handleFromTop")}<input name="handleFromTop" inputmode="decimal" value="${num(s.handleFromTop, 60)}"></label>
+          <label class="field">${t("dr.runnerHeight")} ⚠<input name="runnerHoleHeight" inputmode="decimal" value="${num(s.runnerHoleHeight, 33)}"></label>
+        </form>
+        <p class="legend-row">${Object.keys(DRILL_COLORS).map((k) => `<span><i class="dot" style="background:${DRILL_COLORS[k]}"></i>${esc(t("dr.h." + k))}</span>`).join("")}</p>
+        <p class="hint">${t("dr.sources")}</p>
+        ${anyRunner ? `<p class="warn-box">${t("dr.runnerWarn")}</p>` : ""}
+      </div>
+      <div class="print-only"><h1>${esc(state.name)}: ${esc(t("nav.drill"))}</h1></div>
+      ${shown.map((x) => `
+        <div class="glass-panel drill-cab">
+          <h2>${esc(x.name)} <span class="muted" style="font-size:13px;font-weight:400">${esc(cabType(x.cab.type))} · ${fmt(x.cab.width)} × ${fmt(Cutlist.cabinetHeights(x.cab).carcass)} × ${fmt(x.cab.depth)} mm</span></h2>
+          ${x.plan.parts.length ? `<div class="drill-grid">${x.plan.parts.map((p) => `
+            <div class="drill-card">
+              <header><b>${p.label ? `<span class="pill" style="background:#334155">${esc(p.label.split("-").join("-"))}</span> ` : ""}${esc(t("pn." + p.key))}${p.copy ? ` ${p.copy}` : ""}</b><span class="muted">${fmt(p.h, 1)} × ${fmt(p.w, 1)} · ${t("dr.inside")}</span></header>
+              ${drillSvg(p)}
+              ${drillTable(p)}
+            </div>`).join("")}</div>` : `<p class="muted">${t("dr.noHoles")}</p>`}
+        </div>`).join("")}`;
+
+    el.querySelectorAll("[data-dfilter]").forEach((b) => b.addEventListener("click", () => { drillFilter = b.dataset.dfilter; render(); }));
+    $("#drillForm", el).addEventListener("change", (e) => {
+      const { name, value } = e.target;
+      if (name === "hingePreset") {
+        // custom keeps a typed value; switching to custom from a preset starts at 90 mm
+        const cur = num(state.settings.hingeOffset, 100);
+        state.settings.hingeOffset = value === "custom" ? ([100, 80].includes(cur) ? 90 : cur) : Number(value);
+      } else state.settings[name] = Math.max(0, num(value));
+      commit();
+    });
+    el.querySelector('[data-drill="print"]').addEventListener("click", () => printMode("drill"));
+    el.querySelector('[data-drill="dxf"]').addEventListener("click", () => {
+      const dxf = Cutlist.drillDxf(shown.map((x) => ({ name: x.name, plan: x.plan })));
+      download(`${slug(state.name)}-drilling.dxf`, dxf, "application/dxf");
+    });
+  }
+
   function renderHardware() {
     const el = $("#view-hardware");
     if (!state.cabinets.length) {
@@ -1687,7 +1810,7 @@
     const em = edgeTotals(plan.parts).meters;
     $("#badge-edging").textContent = em ? `${fmt(em)} m` : "";
 
-    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware, view3d: renderView3d })[view]();
+    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware, view3d: renderView3d, drill: renderDrill })[view]();
     if (view !== "view3d") disposeViewer();
   }
 
@@ -1729,7 +1852,7 @@
     else if (e.key === "k" || e.key === "K") { e.preventDefault(); cabinetDialog(); }
     else if (e.key === "?") helpDialog();
     else if (e.key === "[") isMobile() ? setDrawer(!app.classList.contains("drawer-open")) : setCollapsed(!app.classList.contains("collapsed"));
-    else if (/^[1-8]$/.test(e.key)) go(views[Number(e.key) - 1]);
+    else if (/^[1-9]$/.test(e.key)) go(views[Number(e.key) - 1]);
   });
 
   /** Static texts in index.html: data-i18n (text), data-i18n-title, data-i18n-aria. */

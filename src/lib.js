@@ -491,7 +491,173 @@
     return parts;
   }
 
+  // ------------------------------------------------------------ drilling plan
+
+  /**
+   * Blum cabinet profile screw positions, mm from the front edge of the
+   * cabinet side, per nominal length (read from the Blum planning PDFs:
+   * TANDEMBOX antaro cme108331 p42 profile 578M, LEGRABOX cme172774 p74
+   * profile 750). 19 mm may be replaced by a chipboard screw.
+   */
+  const RUNNER_SCREWS = {
+    tandembox: [
+      [270, [19, 37, 133]], [300, [19, 37, 133, 165]], [350, [19, 37, 133, 165]],
+      [400, [19, 37, 165, 229]], [450, [19, 37, 165, 261]], [500, [19, 37, 261, 293]],
+      [550, [19, 37, 261, 293]], [600, [19, 37, 261, 293]], [650, [19, 37, 261, 293]],
+    ],
+    legrabox: [
+      [270, [19, 37, 69, 197]], [300, [19, 37, 69, 229, 261]], [350, [19, 37, 69, 229, 261]],
+      [400, [19, 37, 69, 243, 261, 293]], [450, [19, 37, 69, 243, 261, 293]], [500, [19, 37, 69, 243, 261, 293]],
+      [550, [19, 37, 69, 243, 261, 293, 357]], [600, [19, 37, 69, 243, 261, 293, 357]], [650, [19, 37, 69, 243, 261, 293, 357]],
+    ],
+  };
+
+  function runnerScrews(system, nl) {
+    const rows = RUNNER_SCREWS[system];
+    if (!rows || !nl) return [];
+    let best = null;
+    for (const [n, xs] of rows) if (n <= nl) best = xs;
+    return best || [];
+  }
+
+  /** Hinge centre positions from the top of a door: offset from both ends, extra hinges evenly between. */
+  function hingePositions(doorHeight, count, offset) {
+    const off = Math.min(Number(offset) || 100, doorHeight / 2 - 20);
+    if (count <= 1) return [off];
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(Math.round((off + ((doorHeight - 2 * off) * i) / (count - 1)) * 10) / 10);
+    return out;
+  }
+
+  /**
+   * Drilling plan of one cabinet. Coordinates per part in mm, seen from the
+   * inside face: sides x = from the front edge, y = from the top; fronts
+   * x = from the left edge, y = from the top. Hole kinds: cup (Ø35 hinge
+   * cup), plate (hinge mounting plate 37/32), pin (shelf pin), handle
+   * (through), runner (Blum cabinet profile screw), front (Blum front
+   * fixing). Values marked check:true are app assumptions, not Blum data.
+   */
+  function drillPlan(cab, settings, materials) {
+    const d = {
+      hingeOffset: Number(settings.hingeOffset) || 100,
+      hingeBoring: Number(settings.hingeBoring) || 5,
+      handleInset: Number(settings.handleInset) || 35,
+      handleFromTop: Number(settings.handleFromTop) || 60,
+      runnerHoleHeight: Number(settings.runnerHoleHeight) || 33,
+    };
+    const byId = {};
+    for (const m of materials || []) byId[m.id] = m;
+    const { materials: mat } = cabinetRoles(cab);
+    const fallback = Number(settings.carcassThickness) || 18;
+    const thick = (id) => (byId[id] && Number(byId[id].thickness) > 0 ? Number(byId[id].thickness) : fallback);
+    const gap = Number(settings.frontGap) || 3;
+    const W = Number(cab.width) || 0;
+    const D = Number(cab.depth) || 0;
+    const H = cabinetHeights(cab).carcass;
+    const tb = thick(mat.body);
+    const doors = Number(cab.doors) || 0;
+    const drawers = Number(cab.drawers) || 0;
+    const parts = [];
+    const sideL = { key: "sideL", name: "Left side", w: D, h: H, holes: [] };
+    const sideR = { key: "sideR", name: "Right side", w: D, h: H, holes: [] };
+
+    // shelf pins: full System 32 rows, 37 mm from front and back, Ø5 × 13
+    if ((Number(cab.shelves) || 0) > 0) {
+      for (let y = tb + 64; y <= H - tb - 64; y += 32) {
+        for (const side of [sideL, sideR]) {
+          side.holes.push({ kind: "pin", x: 37, y, d: 5, depth: 13 });
+          side.holes.push({ kind: "pin", x: D - 37, y, d: 5, depth: 13 });
+        }
+      }
+    }
+
+    // doors: Blum CLIP top cup Ø35 × 13 at boring distance from the hinge edge, plate 37/32 on the side
+    const doorH = H - gap;
+    const doorW = doors ? (W - gap * doors) / doors : 0;
+    const hingeCount = doorH <= 900 ? 2 : doorH <= 1600 ? 3 : doorH <= 2000 ? 4 : 5;
+    const hy = hingePositions(doorH, hingeCount, d.hingeOffset);
+    for (let i = 0; i < doors; i++) {
+      const left = doors === 1 || i % 2 === 0; // hinge on the left for odd doors
+      const door = { key: "door", copy: i + 1, name: "Door", w: doorW, h: doorH, holes: [] };
+      const cx = d.hingeBoring + 17.5;
+      for (const y of hy) door.holes.push({ kind: "cup", x: left ? cx : doorW - cx, y, d: 35, depth: 13 });
+      addHandle(door, cab, d, !left, true);
+      parts.push(door);
+      const side = left ? sideL : sideR;
+      const yOnSide = gap / 2;
+      for (const y of hy) {
+        side.holes.push({ kind: "plate", x: 37, y: y + yOnSide - 16, d: 5, depth: 13 });
+        side.holes.push({ kind: "plate", x: 37, y: y + yOnSide + 16, d: 5, depth: 13 });
+      }
+    }
+
+    // drawers: handle on each front; Blum cabinet profile screws on both sides
+    if (drawers > 0) {
+      const fh = (H - gap * drawers) / drawers;
+      const box = drawerBoxParts(cab, W - thick(mat.sideL) - thick(mat.sideR), settings);
+      const screws = runnerScrews(cab.drawerSystem, box.nl);
+      for (let i = 0; i < drawers; i++) {
+        const front = { key: "drawerFront", copy: i + 1, name: "Drawer front", w: W - gap, h: fh, holes: [] };
+        addHandle(front, cab, d, false, false);
+        parts.push(front);
+        // drawer i counted from the top; its runner line sits above the opening's lower edge
+        const lower = H - (drawers - i - 1) * (fh + gap) - fh - gap / 2;
+        const y = Math.round((lower - d.runnerHoleHeight) * 10) / 10;
+        for (const side of [sideL, sideR]) for (const x of screws) side.holes.push({ kind: "runner", x, y, d: 5, depth: 13, check: true });
+      }
+    }
+
+    parts.unshift(sideL, sideR);
+    return { parts: parts.filter((p) => p.holes.length), settings: d };
+
+    function addHandle(part, c, set, onLeft, vertical) {
+      const type = c.handleType || "none";
+      if (type === "none") return;
+      const sp = Number(c.handleSpacing) || 128;
+      const wall = c.type === "wall";
+      if (vertical) {
+        const x = onLeft ? set.handleInset : part.w - set.handleInset;
+        const yc = wall ? part.h - set.handleFromTop - sp / 2 : set.handleFromTop + sp / 2;
+        if (type === "knob") part.holes.push({ kind: "handle", x, y: wall ? part.h - set.handleFromTop : set.handleFromTop, d: 5, through: true });
+        else for (const s of [-1, 1]) part.holes.push({ kind: "handle", x, y: yc + (s * sp) / 2, d: 5, through: true });
+      } else {
+        const y = Math.min(45, part.h / 2);
+        if (type === "knob") part.holes.push({ kind: "handle", x: part.w / 2, y, d: 5, through: true });
+        else for (const s of [-1, 1]) part.holes.push({ kind: "handle", x: part.w / 2 + (s * sp) / 2, y, d: 5, through: true });
+      }
+    }
+  }
+
+  /** Minimal DXF (R12, mm): outlines + holes per part on layers by hole type. */
+  function drillDxf(cabinets) {
+    const L = ["0", "SECTION", "2", "ENTITIES"];
+    const line = (x1, y1, x2, y2, layer) => L.push("0", "LINE", "8", layer, "10", x1, "20", y1, "11", x2, "21", y2);
+    const layerOf = (h) => (h.through ? `HANDLE_D${h.d}_THROUGH` : `${h.kind.toUpperCase()}_D${h.d}_${h.depth}`);
+    let ox = 0;
+    let oy = 0;
+    for (const { name, plan } of cabinets) {
+      for (const p of plan.parts) {
+        // DXF y grows upwards: flip so the drawing reads like the screen
+        line(ox, oy, ox + p.w, oy, "OUTLINE");
+        line(ox + p.w, oy, ox + p.w, oy + p.h, "OUTLINE");
+        line(ox + p.w, oy + p.h, ox, oy + p.h, "OUTLINE");
+        line(ox, oy + p.h, ox, oy, "OUTLINE");
+        L.push("0", "TEXT", "8", "LABEL", "10", ox, "20", oy + p.h + 20, "40", 18, "1", `${name} - ${p.label || p.name}`);
+        for (const h of p.holes) L.push("0", "CIRCLE", "8", layerOf(h), "10", +(ox + h.x).toFixed(2), "20", +(oy + p.h - h.y).toFixed(2), "40", h.d / 2);
+        ox += p.w + 100;
+      }
+      ox = 0;
+      oy -= 1200;
+    }
+    L.push("0", "ENDSEC", "0", "EOF");
+    return L.join("\r\n");
+  }
+
   return {
+    drillPlan,
+    drillDxf,
+    hingePositions,
+    runnerScrews,
     optimize,
     boardTrim,
     expandParts,

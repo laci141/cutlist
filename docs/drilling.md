@@ -1,0 +1,21 @@
+# Drilling plan
+
+Generated per cabinet in the **Drilling plan** view. Drawings show the inside
+face of each part: x from the front edge (sides) or left edge (fronts),
+y from the top edge. Print = one part per page at 1:5; DXF = one layer per
+hole type for CNC.
+
+| Hole | Rule | Source |
+|---|---|---|
+| Hinge cup | Ø35 × 13 mm, centre = boring distance + 17.5 mm from the hinge edge (boring distance 3–7 mm, default 5) | Blum CLIP top, bro021 p21 |
+| Hinge positions | 100 mm (or 80 / custom) from top and bottom, extra hinges evenly between; count by door height (≤900: 2, ≤1600: 3, ≤2000: 4, more: 5) | app setting / rule of thumb |
+| Mounting plate | 37/32 system: 2 holes Ø5 × 13 at 37 mm from the front edge, ±16 mm around the hinge height | Blum 37/32 plates |
+| Shelf pins | full rows, Ø5 × 13, 37 mm from front and back, 32 mm pitch | System 32 |
+| Handles | Ø5 through; bar handles at the chosen hole spacing, knobs one hole; door handles at "handle from door edge" / "from top" | app settings |
+| Runner screws (TANDEMBOX antaro 578M) | from the front edge, by NL: 270: 19, 37, 133 · 300–350: 19, 37, 133, 165 · 400: 19, 37, 165, 229 · 450: 19, 37, 165, 261 · 500–650: 19, 37, 261, 293 | Blum cme108331 p42 |
+| Runner screws (LEGRABOX 750) | 270: 19, 37, 69, 197 · 300–350: 19, 37, 69, 229, 261 · 400–500: 19, 37, 69, 243, 261, 293 · 550–650: + 357 | Blum cme172774 p74 |
+
+⚠ The height of the runner screws in the side ("runner holes above opening
+bottom", default 33 mm) is an app assumption: check it with the Blum drilling
+template. Drawer front fixing holes are not generated: use the Blum template
+(TANDEMBOX p5, LEGRABOX p10). MOVENTO/TANDEM runner holes are not generated.

@@ -246,3 +246,51 @@ test("Blum back heights match the Blum planning documents", () => {
     assert.ok(Object.values(DRAWER_SYSTEMS[k].verified).every(Boolean), `${k} fully verified`);
   }
 });
+
+const { drillPlan, drillDxf, hingePositions, runnerScrews } = require("../src/lib.js");
+const DS = { carcassThickness: 18, frontGap: 3, drawerClearance: 10 };
+
+test("hinge positions: 100 mm from both ends, extra hinges evenly between", () => {
+  assert.deepEqual(hingePositions(717, 2, 100), [100, 617]);
+  assert.deepEqual(hingePositions(2097, 5, 100), [100, 574.3, 1048.5, 1522.8, 1997]);
+  assert.deepEqual(hingePositions(717, 2, 80), [80, 637]);
+});
+
+test("door: Blum cup Ø35 × 13 at 5 mm boring distance, plate 37/32 on the hinge side", () => {
+  const p = drillPlan({ id: "b", type: "base", width: 600, height: 720, depth: 560, shelves: 0, doors: 1, drawers: 0, handleType: "none" }, DS, []);
+  const door = p.parts.find((x) => x.key === "door");
+  assert.deepEqual(door.holes.map((h) => [h.kind, h.x, h.y, h.d, h.depth]), [["cup", 22.5, 100, 35, 13], ["cup", 22.5, 617, 35, 13]]);
+  const left = p.parts.find((x) => x.key === "sideL");
+  assert.deepEqual(left.holes.map((h) => [h.x, h.y]), [[37, 85.5], [37, 117.5], [37, 602.5], [37, 634.5]]);
+  assert.ok(!p.parts.some((x) => x.key === "sideR"), "single door: no plate holes on the right side");
+});
+
+test("shelf pins: full 32 mm rows, 37 mm from front and back", () => {
+  const p = drillPlan({ id: "w", type: "wall", width: 600, height: 720, depth: 320, shelves: 2, doors: 0, drawers: 0 }, DS, []);
+  const pins = p.parts.find((x) => x.key === "sideL").holes;
+  assert.ok(pins.every((h) => h.kind === "pin" && h.d === 5 && h.depth === 13));
+  assert.deepEqual([...new Set(pins.map((h) => h.x))], [37, 283]);
+  const ys = [...new Set(pins.map((h) => h.y))];
+  assert.ok(ys.every((y, i) => i === 0 || y - ys[i - 1] === 32), "32 mm pitch");
+});
+
+test("Blum runner screws come from the cabinet profile tables", () => {
+  assert.deepEqual(runnerScrews("tandembox", 500), [19, 37, 261, 293]);
+  assert.deepEqual(runnerScrews("legrabox", 550), [19, 37, 69, 243, 261, 293, 357]);
+  assert.deepEqual(runnerScrews("movento", 500), []);
+  const p = drillPlan({ id: "d", type: "drawer", width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3, drawerSystem: "tandembox", drawerHeight: "M", handleType: "bar", handleSpacing: 128 }, DS, []);
+  const runner = p.parts.find((x) => x.key === "sideL").holes.filter((h) => h.kind === "runner");
+  assert.equal(runner.length, 3 * 4);
+  const front = p.parts.find((x) => x.key === "drawerFront");
+  assert.deepEqual(front.holes.map((h) => [h.x, h.y]), [[234.5, 45], [362.5, 45]]);
+});
+
+test("DXF has outlines, circles on hole layers and a valid end", () => {
+  const plan = drillPlan({ id: "b", type: "base", width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, handleType: "knob" }, DS, []);
+  const dxf = drillDxf([{ name: "B", plan }]);
+  assert.match(dxf, /^0\r\nSECTION\r\n2\r\nENTITIES/);
+  assert.match(dxf, /CUP_D35_13/);
+  assert.match(dxf, /HANDLE_D5_THROUGH/);
+  assert.ok(dxf.trim().endsWith("EOF"));
+  assert.equal((dxf.match(/\r\nCIRCLE\r\n/g) || []).length, plan.parts.reduce((s, p) => s + p.holes.length, 0));
+});
