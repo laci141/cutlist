@@ -1,0 +1,275 @@
+/*
+ * cutlist core library: guillotine sheet packing, kitchen cabinet part
+ * generation and edge banding totals. Pure functions, no DOM access.
+ * Works as a browser global (window.Cutlist) and as a CommonJS module (tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.Cutlist = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- packing
+
+  const SORTS = {
+    area: (a, b) => b.w * b.h - a.w * a.h,
+    longSide: (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h),
+    perimeter: (a, b) => b.w + b.h - (a.w + a.h),
+    width: (a, b) => b.w - a.w || b.h - a.h,
+  };
+
+  const FITS = {
+    // Best short side fit: smallest leftover on the tighter side.
+    bssf: (fr, w, h) => Math.min(fr.w - w, fr.h - h),
+    // Best area fit: smallest free rectangle that still fits.
+    baf: (fr, w, h) => fr.w * fr.h - w * h,
+  };
+
+  const SPLITS = ["shorterLeftover", "longerLeftover", "horizontal", "vertical"];
+
+  /** Expands {qty} parts into single instances with stable ids. */
+  function expandParts(parts) {
+    const out = [];
+    for (const p of parts) {
+      const qty = Math.max(0, Math.floor(Number(p.qty) || 0));
+      for (let i = 0; i < qty; i++) {
+        out.push({
+          partId: p.id,
+          name: p.name,
+          copy: i + 1,
+          qty,
+          // length runs along the grain (sheet X axis), width across it
+          w: Number(p.length),
+          h: Number(p.width),
+          grain: Boolean(p.grain),
+        });
+      }
+    }
+    return out;
+  }
+
+  function orientations(item, grainLocked, W, H) {
+    const opts = [{ w: item.w, h: item.h, rotated: false }];
+    if (!grainLocked && item.w !== item.h) opts.push({ w: item.h, h: item.w, rotated: true });
+    return opts.filter((o) => o.w <= W && o.h <= H);
+  }
+
+  function splitFree(fr, w, h, kerf, rule) {
+    const rw = fr.w - w - kerf; // leftover to the right of the part
+    const rh = fr.h - h - kerf; // leftover below the part
+    let horizontal; // true: full-width cut first (bottom strip spans fr.w)
+    if (rule === "horizontal") horizontal = true;
+    else if (rule === "vertical") horizontal = false;
+    else if (rule === "shorterLeftover") horizontal = rw < rh;
+    else horizontal = rw >= rh;
+
+    const out = [];
+    if (horizontal) {
+      if (rw > 0) out.push({ x: fr.x + w + kerf, y: fr.y, w: rw, h });
+      if (rh > 0) out.push({ x: fr.x, y: fr.y + h + kerf, w: fr.w, h: rh });
+    } else {
+      if (rw > 0) out.push({ x: fr.x + w + kerf, y: fr.y, w: rw, h: fr.h });
+      if (rh > 0) out.push({ x: fr.x, y: fr.y + h + kerf, w, h: rh });
+    }
+    return out;
+  }
+
+  /**
+   * Packs item instances onto identical sheets with one heuristic.
+   * Every cut runs edge to edge (guillotine), so a panel saw can follow it.
+   */
+  function packOnce(items, sheet, settings, sortKey, fitKey, split) {
+    const trim = Math.max(0, Number(settings.trim) || 0);
+    const kerf = Math.max(0, Number(settings.kerf) || 0);
+    const W = sheet.length - 2 * trim;
+    const H = sheet.width - 2 * trim;
+    const sheets = [];
+    const unplaced = [];
+    const sorted = items.slice().sort(SORTS[sortKey]);
+    const score = FITS[fitKey];
+
+    for (const item of sorted) {
+      const opts = orientations(item, item.grain && sheet.grain, W, H);
+      if (!opts.length) {
+        unplaced.push(item);
+        continue;
+      }
+      let best = null;
+      for (let s = 0; s < sheets.length; s++) {
+        const free = sheets[s].free;
+        for (let f = 0; f < free.length; f++) {
+          for (const o of opts) {
+            if (o.w <= free[f].w && o.h <= free[f].h) {
+              const sc = score(free[f], o.w, o.h);
+              if (!best || sc < best.sc) best = { s, f, o, sc };
+            }
+          }
+        }
+      }
+      if (!best) {
+        sheets.push({ free: [{ x: 0, y: 0, w: W, h: H }], placed: [] });
+        const o = opts[0];
+        best = { s: sheets.length - 1, f: 0, o, sc: 0 };
+      }
+      const sh = sheets[best.s];
+      const fr = sh.free[best.f];
+      sh.placed.push({
+        partId: item.partId,
+        name: item.name,
+        copy: item.copy,
+        qty: item.qty,
+        x: fr.x + trim,
+        y: fr.y + trim,
+        w: best.o.w,
+        h: best.o.h,
+        rotated: best.o.rotated,
+      });
+      sh.free.splice(best.f, 1, ...splitFree(fr, best.o.w, best.o.h, kerf, split));
+    }
+
+    for (const sh of sheets) {
+      sh.free = sh.free.map((r) => ({ x: r.x + trim, y: r.y + trim, w: r.w, h: r.h }));
+    }
+    return { sheets, unplaced };
+  }
+
+  function usedArea(sheet) {
+    return sheet.placed.reduce((sum, p) => sum + p.w * p.h, 0);
+  }
+
+  function largestFree(sheet) {
+    return sheet.free.reduce((m, r) => Math.max(m, r.w * r.h), 0);
+  }
+
+  /**
+   * Tries every sort/fit/split combination and keeps the best layout:
+   * fewest sheets, then the biggest single reusable offcut on the last sheet.
+   */
+  function optimize(parts, sheet, settings) {
+    const items = expandParts(parts).filter((i) => i.w > 0 && i.h > 0);
+    let best = null;
+    for (const sortKey of Object.keys(SORTS)) {
+      for (const fitKey of Object.keys(FITS)) {
+        for (const split of SPLITS) {
+          const r = packOnce(items, sheet, settings, sortKey, fitKey, split);
+          const last = r.sheets[r.sheets.length - 1];
+          const key = [r.unplaced.length, r.sheets.length, last ? -largestFree(last) : 0];
+          if (!best || lexLess(key, best.key)) best = { key, result: r, heuristic: `${sortKey}/${fitKey}/${split}` };
+        }
+      }
+    }
+    const { sheets, unplaced } = best.result;
+    const sheetArea = sheet.length * sheet.width;
+    const used = sheets.reduce((s, sh) => s + usedArea(sh), 0);
+    const minSide = Math.max(0, Number(settings.minOffcut) || 0);
+    return {
+      sheets: sheets.map((sh) => ({
+        placed: sh.placed,
+        free: sh.free,
+        offcuts: sh.free.filter((r) => Math.min(r.w, r.h) >= minSide),
+        utilization: sheetArea ? usedArea(sh) / sheetArea : 0,
+      })),
+      unplaced,
+      sheetCount: sheets.length,
+      partCount: items.length,
+      usedArea: used,
+      totalArea: sheets.length * sheetArea,
+      utilization: sheets.length ? used / (sheets.length * sheetArea) : 0,
+      heuristic: best.heuristic,
+    };
+  }
+
+  function lexLess(a, b) {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i] < b[i];
+    }
+    return false;
+  }
+
+  // ----------------------------------------------------------- edge banding
+
+  /** Edge banding length in mm for one part row (all copies). */
+  function edgeLength(part) {
+    const e = part.edges || {};
+    const per = (e.L1 ? 1 : 0) * part.length + (e.L2 ? 1 : 0) * part.length +
+      (e.W1 ? 1 : 0) * part.width + (e.W2 ? 1 : 0) * part.width;
+    return per * Math.max(0, Number(part.qty) || 0);
+  }
+
+  // -------------------------------------------------------- kitchen cabinets
+
+  const CABINET_DEFAULTS = {
+    base: { width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0 },
+    drawer: { width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3 },
+    sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0 },
+    wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0 },
+    tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0 },
+  };
+
+  const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
+  const BAND_ALL = { L1: true, L2: true, W1: true, W2: true };
+  const BAND_NONE = { L1: false, L2: false, W1: false, W2: false };
+
+  /**
+   * Generates parts for one frameless (European style) cabinet.
+   * Construction: sides run full height, bottom/top sit between the sides,
+   * base units get two 100 mm top rails instead of a full top (worktop
+   * covers them), the back is a thin panel applied to the rear, fronts are
+   * full overlay with a uniform gap.
+   */
+  function cabinetParts(cab, settings) {
+    const t = Number(settings.carcassThickness) || 18;
+    const gap = Number(settings.frontGap) || 3;
+    const W = Number(cab.width);
+    const H = Number(cab.height);
+    const D = Number(cab.depth);
+    const inner = W - 2 * t;
+    const label = cab.name || cab.type;
+    const parts = [];
+    const add = (name, length, width, qty, material, edges, grain) => {
+      if (qty <= 0 || length <= 0 || width <= 0) return;
+      parts.push({
+        name: `${label} · ${name}`,
+        length: Math.round(length * 10) / 10,
+        width: Math.round(width * 10) / 10,
+        qty,
+        material,
+        edges: { ...edges },
+        grain: Boolean(grain),
+        cabinetId: cab.id,
+      });
+    };
+
+    add("Side", H, D, 2, "carcass", BAND_FRONT, true);
+    add("Bottom", inner, D, 1, "carcass", BAND_FRONT, true);
+    if (cab.type === "base" || cab.type === "drawer" || cab.type === "sink") {
+      // sink bases keep the rails, the sink cut-out is in the worktop only
+      add("Top rail", inner, 100, 2, "carcass", BAND_FRONT, true);
+    } else {
+      add("Top", inner, D, 1, "carcass", BAND_FRONT, true);
+    }
+    if (cab.type === "tall") add("Fixed shelf", inner, D - 20, 1, "carcass", BAND_FRONT, true);
+    // loose shelves: 2 mm play, set back 20 mm from the front edge
+    add("Shelf", inner - 2, D - 20, Number(cab.shelves) || 0, "carcass", BAND_FRONT, true);
+    add("Back", W - 4, H - 4, 1, "back", BAND_NONE, false);
+
+    const doors = Number(cab.doors) || 0;
+    const drawers = Number(cab.drawers) || 0;
+    if (doors > 0) {
+      add("Door", H - gap, (W - gap * doors) / doors, doors, "front", BAND_ALL, true);
+    }
+    if (drawers > 0) {
+      add("Drawer front", W - gap, (H - gap * drawers) / drawers, drawers, "front", BAND_ALL, true);
+    }
+    return parts;
+  }
+
+  return {
+    optimize,
+    expandParts,
+    edgeLength,
+    cabinetParts,
+    CABINET_DEFAULTS,
+  };
+});

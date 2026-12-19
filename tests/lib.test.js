@@ -1,0 +1,105 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { optimize, edgeLength, cabinetParts, expandParts } = require("../src/lib.js");
+
+const SHEET = { length: 2800, width: 2070, grain: false };
+const SETTINGS = { kerf: 4, trim: 10, minOffcut: 100 };
+
+function overlaps(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+test("expandParts makes one instance per quantity", () => {
+  const items = expandParts([{ id: "a", name: "A", length: 500, width: 300, qty: 3 }]);
+  assert.equal(items.length, 3);
+  assert.deepEqual(items.map((i) => i.copy), [1, 2, 3]);
+});
+
+test("every part is placed inside the trimmed sheet without overlap", () => {
+  const parts = [
+    { id: "a", name: "Side", length: 720, width: 560, qty: 6 },
+    { id: "b", name: "Shelf", length: 562, width: 540, qty: 5 },
+    { id: "c", name: "Rail", length: 564, width: 100, qty: 8 },
+  ];
+  const r = optimize(parts, SHEET, SETTINGS);
+  assert.equal(r.unplaced.length, 0);
+  assert.equal(r.partCount, 19);
+  const placed = r.sheets.flatMap((s) => s.placed);
+  assert.equal(placed.length, 19);
+  for (const s of r.sheets) {
+    for (const p of s.placed) {
+      assert.ok(p.x >= 10 && p.y >= 10, "respects edge trim");
+      assert.ok(p.x + p.w <= 2790 && p.y + p.h <= 2060, "inside usable area");
+    }
+    for (let i = 0; i < s.placed.length; i++) {
+      for (let j = i + 1; j < s.placed.length; j++) {
+        assert.ok(!overlaps(s.placed[i], s.placed[j]), "no overlap");
+      }
+    }
+  }
+});
+
+test("kerf keeps a gap between neighbouring parts", () => {
+  const parts = [{ id: "a", name: "Strip", length: 1000, width: 200, qty: 2 }];
+  const r = optimize(parts, SHEET, { kerf: 4, trim: 0, minOffcut: 0 });
+  const [p, q] = r.sheets[0].placed;
+  const gapX = Math.abs(p.x - q.x) - p.w;
+  const gapY = Math.abs(p.y - q.y) - p.h;
+  assert.ok(gapX >= 4 || gapY >= 4, `expected >=4 mm gap, got x=${gapX} y=${gapY}`);
+});
+
+test("grain-locked part is never rotated on a grained sheet", () => {
+  const sheet = { length: 2800, width: 2070, grain: true };
+  const parts = [{ id: "a", name: "Door", length: 2000, width: 400, qty: 4, grain: true }];
+  const r = optimize(parts, sheet, SETTINGS);
+  for (const p of r.sheets.flatMap((s) => s.placed)) {
+    assert.equal(p.rotated, false);
+    assert.equal(p.w, 2000);
+  }
+});
+
+test("a part bigger than the sheet is reported as unplaced", () => {
+  const parts = [{ id: "a", name: "Huge", length: 3000, width: 2500, qty: 1 }];
+  const r = optimize(parts, SHEET, SETTINGS);
+  assert.equal(r.unplaced.length, 1);
+  assert.equal(r.sheetCount, 0);
+});
+
+test("rotation lets a tall part fit when grain allows it", () => {
+  const parts = [{ id: "a", name: "Long", length: 2000, width: 2700, qty: 1 }];
+  const r = optimize(parts, SHEET, SETTINGS);
+  assert.equal(r.unplaced.length, 0);
+  assert.equal(r.sheets[0].placed[0].rotated, true);
+});
+
+test("edgeLength sums banded edges times quantity", () => {
+  const len = edgeLength({ length: 600, width: 400, qty: 2, edges: { L1: true, L2: false, W1: true, W2: false } });
+  assert.equal(len, 2000);
+});
+
+test("base cabinet parts follow frameless construction", () => {
+  const parts = cabinetParts(
+    { id: "c1", name: "B60", type: "base", width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0 },
+    { carcassThickness: 18, frontGap: 3 },
+  );
+  const byName = Object.fromEntries(parts.map((p) => [p.name, p]));
+  assert.deepEqual([byName["B60 · Side"].length, byName["B60 · Side"].width, byName["B60 · Side"].qty], [720, 560, 2]);
+  assert.equal(byName["B60 · Bottom"].length, 564);
+  assert.equal(byName["B60 · Top rail"].qty, 2);
+  assert.equal(byName["B60 · Shelf"].length, 562);
+  assert.equal(byName["B60 · Back"].material, "back");
+  assert.deepEqual([byName["B60 · Door"].length, byName["B60 · Door"].width], [717, 597]);
+});
+
+test("wall cabinet gets a full top instead of rails", () => {
+  const parts = cabinetParts(
+    { id: "c2", name: "W80", type: "wall", width: 800, height: 720, depth: 320, shelves: 2, doors: 2, drawers: 0 },
+    { carcassThickness: 18, frontGap: 3 },
+  );
+  const names = parts.map((p) => p.name);
+  assert.ok(names.includes("W80 · Top"));
+  assert.ok(!names.includes("W80 · Top rail"));
+  const door = parts.find((p) => p.name === "W80 · Door");
+  assert.deepEqual([door.qty, door.width], [2, 397]);
+});

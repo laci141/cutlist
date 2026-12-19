@@ -1,2 +1,54 @@
 # cutlist
+
 Browser-based cut list optimizer for woodworking: plan panel cuts with minimal waste.
+
+No install, no account, no server: everything runs in the browser and is saved in `localStorage`.
+
+## Features
+
+- **Cutting plan**: guillotine (edge-to-edge) layouts that a panel saw or track saw can follow. The optimizer tries 32 strategies and keeps the layout with the fewest sheets and the biggest reusable offcut.
+- **Saw kerf, edge trim, grain lock**: parts with a locked grain are never rotated on grained boards.
+- **Kitchen cabinets**: base, drawer, sink, wall and tall units. All carcass, back and front parts are generated automatically (frameless / European construction).
+- **Reusable offcuts**: offcuts above a minimum size are highlighted, so you can label and keep them.
+- **Edge banding**: totals per board and per part, with an extra trimming allowance and an optional price.
+- **Cost estimate**: price per sheet + edging price.
+- **Export**: cut list CSV and sheet layout CSV (Excel-friendly: `;` separator, UTF-8 BOM), printable cutting plan, printable part labels, project file (JSON).
+- **Projects**: save several projects in the browser, open and delete them.
+- **UI**: collapsible sidebar (`[`), drop-down modal windows, keyboard shortcuts (`N` part, `K` cabinet, `1`–`6` views, `?` help), glass-panel design for desktop and mobile.
+
+## Cabinet assumptions
+
+| Item | Default |
+|---|---|
+| Board | 2800 × 2070 mm, 18 mm carcass |
+| Base unit | 720 mm carcass height, 560 mm deep, on 150 mm legs |
+| Wall unit | 720 mm high, 320 mm deep |
+| Base top | two 100 mm rails (worktop covers them) |
+| Back | 3 mm HDF applied to the rear, W − 4 × H − 4 mm |
+| Fronts | full overlay, 3 mm gap |
+
+Drawer boxes are not generated. Always check sizes against your hardware (hinges, drawer runners) before cutting.
+
+## Run locally
+
+Open `index.html` in a browser. Nothing to build.
+
+## Tests
+
+```bash
+node --test tests/*.test.js
+```
+
+## Deploy
+
+Every push to `main` runs the tests and deploys to Cloudflare Pages
+(`.github/workflows/deploy.yml`). Only `index.html`, `src/` and a generated
+`version.json` are uploaded. The workflow needs two repository secrets:
+`CLOUDFLARE_API_TOKEN` (permission: Cloudflare Pages: Edit) and
+`CLOUDFLARE_ACCOUNT_ID`.
+
+Check the live version: `https://<your-pages-domain>/version.json`.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cutlist · panel cut optimizer</title>
+  <meta name="description" content="Browser-based cut list optimizer for woodworking: plan panel cuts and kitchen cabinets with minimal waste.">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2338bdf8'/%3E%3Cpath d='M6 6h12v8H6zM20 6h6v14h-6zM6 16h12v10H6z' fill='%230b1020'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-plan" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M3 3h18v18H3zM3 12h10M13 3v18M13 8h8"/></symbol>
+    <symbol id="i-parts" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="i-kitchen" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M3 10h18v11H3zM12 10v11M3 3h18v4H3zM9 15h0M15 15h0"/></symbol>
+    <symbol id="i-material" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4"/></symbol>
+    <symbol id="i-edge" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 4h16v16H4z"/><path stroke="#f59e0b" stroke-width="3" d="M4 20h16"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M3 6h7l2 2h9v11H3z"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h0"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v12M7 8l5-5 5 5M4 15v6h16v-6"/></symbol>
+  </svg>
+
+  <div class="app" id="app">
+    <aside class="sidebar glass-panel" id="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">C</div>
+        <div class="brand-text">
+          <div class="brand-name">cutlist</div>
+          <div class="brand-sub">panel cut optimizer</div>
+        </div>
+        <button class="icon-btn collapse-btn" id="collapseBtn" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar ( [ )">
+          <svg><use href="#i-chevron"/></svg>
+        </button>
+      </div>
+      <nav id="nav">
+        <button class="nav-btn" type="button" data-view="plan" title="Cutting plan"><svg><use href="#i-plan"/></svg><span class="nav-label">Cutting plan</span><span class="nav-badge" id="badge-plan"></span></button>
+        <button class="nav-btn" type="button" data-view="parts" title="Parts"><svg><use href="#i-parts"/></svg><span class="nav-label">Parts</span><span class="nav-badge" id="badge-parts"></span></button>
+        <button class="nav-btn" type="button" data-view="kitchen" title="Kitchen cabinets"><svg><use href="#i-kitchen"/></svg><span class="nav-label">Kitchen cabinets</span><span class="nav-badge" id="badge-kitchen"></span></button>
+        <button class="nav-btn" type="button" data-view="materials" title="Materials &amp; settings"><svg><use href="#i-material"/></svg><span class="nav-label">Materials &amp; settings</span></button>
+        <button class="nav-btn" type="button" data-view="edging" title="Edge banding"><svg><use href="#i-edge"/></svg><span class="nav-label">Edge banding</span><span class="nav-badge" id="badge-edging"></span></button>
+        <button class="nav-btn" type="button" data-view="projects" title="Projects"><svg><use href="#i-folder"/></svg><span class="nav-label">Projects</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="saveState">Autosaved in this browser</div>
+        <div>Press <kbd>?</kbd> for help</div>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <main>
+      <header class="topbar glass-panel">
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+          <svg><use href="#i-menu"/></svg>
+        </button>
+        <div>
+          <h1 id="viewTitle">Cutting plan</h1>
+          <div class="project-name" id="projectName"></div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn" type="button" data-action="add-part" title="Add part (N)"><svg><use href="#i-plus"/></svg><span class="btn-label">Part</span></button>
+          <button class="btn" type="button" data-action="add-cabinet" title="Add cabinet (K)"><svg><use href="#i-kitchen"/></svg><span class="btn-label">Cabinet</span></button>
+          <button class="btn" type="button" data-action="export" title="Export &amp; print"><svg><use href="#i-export"/></svg><span class="btn-label">Export</span></button>
+          <button class="icon-btn" type="button" data-action="help" aria-label="Help" title="Help (?)"><svg><use href="#i-help"/></svg></button>
+        </div>
+      </header>
+
+      <section class="view" id="view-plan" aria-labelledby="viewTitle"></section>
+      <section class="view" id="view-parts"></section>
+      <section class="view" id="view-kitchen"></section>
+      <section class="view" id="view-materials"></section>
+      <section class="view" id="view-edging"></section>
+      <section class="view" id="view-projects"></section>
+      <section class="view" id="view-labels"></section>
+    </main>
+  </div>
+
+  <div class="toast glass-panel" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="src/lib.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# Claude Code / agent files (never commit)
+.claude/
+PROMPT.md
+
+# Secrets
+.env
+.env.*
+
+# Cloudflare / build
+.wrangler/
+dist/
+node_modules/
+
+# OS junk
+Thumbs.db
+.DS_Store
