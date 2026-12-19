@@ -186,3 +186,53 @@ test("too wide pieces still stay unplaced", () => {
   const r = optimize([{ id: "x", name: "X", length: 500, width: 3000, qty: 1, grain: true }], { length: 2800, width: 2070, grain: true }, { kerf: 4, trim: 10 });
   assert.equal(r.unplaced.length, 1);
 });
+
+const { drawerBoxParts, pickNominalLength } = require("../src/lib.js");
+const BASE = { id: "d", name: "D", type: "drawer", width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3 };
+const S = { carcassThickness: 18, frontGap: 3, drawerClearance: 10 };
+
+test("nominal length is the largest Blum NL that fits the depth", () => {
+  assert.equal(pickNominalLength(560, 10), 550);
+  assert.equal(pickNominalLength(500, 10), 450);
+  assert.equal(pickNominalLength(250, 10), null);
+});
+
+test("TANDEMBOX antaro: bottom LW-75 x NL-24, back LW-87 x 84 (height M)", () => {
+  const r = drawerBoxParts({ ...BASE, drawerSystem: "tandembox", drawerHeight: "M" }, 564, S);
+  assert.equal(r.nl, 550);
+  assert.deepEqual(r.parts, [
+    { name: "Drawer bottom", length: 489, width: 526, qty: 3 },
+    { name: "Drawer back", length: 477, width: 84, qty: 3 },
+  ]);
+});
+
+test("LEGRABOX: bottom LW-35 x NL-10, back LW-38 x 63 (height M)", () => {
+  const r = drawerBoxParts({ ...BASE, drawerSystem: "legrabox", drawerHeight: "M", drawerNL: 500 }, 564, S);
+  assert.deepEqual(r.parts, [
+    { name: "Drawer bottom", length: 529, width: 490, qty: 3 },
+    { name: "Drawer back", length: 526, width: 63, qty: 3 },
+  ]);
+});
+
+test("unknown back height gives a warning instead of a wrong part", () => {
+  const r = drawerBoxParts({ ...BASE, drawerSystem: "tandembox", drawerHeight: "X" }, 564, S);
+  assert.deepEqual(r.parts.map((p) => p.name), ["Drawer bottom"]);
+  assert.deepEqual(r.warnings, ["noBackHeight"]);
+});
+
+test("MOVENTO wooden box: inside width LW-42, sides NL long", () => {
+  const r = drawerBoxParts({ ...BASE, drawerSystem: "movento", drawerBoxHeight: 150 }, 564, S);
+  assert.deepEqual(r.parts, [
+    { name: "Drawer side", length: 550, width: 150, qty: 6 },
+    { name: "Drawer front/back", length: 522, width: 121, qty: 6 },
+    { name: "Drawer bottom", length: 522, width: 518, qty: 3 },
+  ]);
+});
+
+test("drawer box parts are added to the cabinet on the drawer board", () => {
+  const parts = cabinetParts({ ...BASE, drawerSystem: "legrabox", drawerHeight: "C" }, S, [{ id: "carcass", thickness: 18 }]);
+  const back = parts.find((p) => p.name === "D · Drawer back");
+  assert.deepEqual([back.length, back.width, back.qty, back.material], [526, 148, 3, "drawer16"]);
+  const none = cabinetParts({ ...BASE }, S, []);
+  assert.ok(!none.some((p) => /Drawer (bottom|back)/.test(p.name)));
+});
