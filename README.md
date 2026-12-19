@@ -9,6 +9,10 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Cutting plan**: guillotine (edge-to-edge) layouts that a panel saw or track saw can follow. The optimizer tries 32 strategies and keeps the layout with the fewest sheets and the biggest reusable offcut.
 - **Saw kerf, edge trim, grain lock**: parts with a locked grain are never rotated on grained boards.
 - **Kitchen cabinets**: base, drawer, sink, wall and tall units. All carcass, back and front parts are generated automatically (frameless / European construction).
+- **Legs & height**: leg height per cabinet; the height can be entered as carcass only or as total incl. legs (e.g. 1500 total − 120 legs = 1380 carcass).
+- **Handles**: none, knob (1 hole) or bar handle (2 holes) with standard hole spacing (64–320 mm).
+- **Hardware list**: legs, hinges (by door height), handles, drill holes, drawer runners, shelf pins: totals and per cabinet.
+- **Save feedback**: a "Saved ✓" badge flashes in the top bar after every change.
 - **Reusable offcuts**: offcuts above a minimum size are highlighted, so you can label and keep them.
 - **Edge banding**: totals per board and per part, with an extra trimming allowance and an optional price.
 - **Cost estimate**: price per sheet + edging price.

@@ -103,3 +103,32 @@ test("wall cabinet gets a full top instead of rails", () => {
   const door = parts.find((p) => p.name === "W80 · Door");
   assert.deepEqual([door.qty, door.width], [2, 397]);
 });
+
+const { cabinetHeights, cabinetHardware, hingesPerDoor } = require("../src/lib.js");
+
+test("total height mode subtracts the legs from the carcass", () => {
+  assert.deepEqual(cabinetHeights({ height: 1500, legHeight: 120, heightMode: "total" }), { carcass: 1380, legs: 120, total: 1500 });
+  assert.deepEqual(cabinetHeights({ height: 720, legHeight: 120, heightMode: "carcass" }), { carcass: 720, legs: 120, total: 840 });
+});
+
+test("total height mode changes the generated side length", () => {
+  const parts = cabinetParts(
+    { id: "c", name: "T", type: "tall", width: 600, height: 1500, depth: 560, shelves: 0, doors: 1, drawers: 0, legHeight: 120, heightMode: "total" },
+    { carcassThickness: 18, frontGap: 3 },
+  );
+  assert.equal(parts.find((p) => p.name === "T · Side").length, 1380);
+});
+
+test("hinge count follows door height", () => {
+  assert.deepEqual([700, 900, 1200, 1900, 2300].map(hingesPerDoor), [2, 2, 3, 4, 5]);
+});
+
+test("hardware counts legs, hinges, handles and holes", () => {
+  const settings = { frontGap: 3 };
+  const base = cabinetHardware({ width: 800, height: 720, legHeight: 120, doors: 2, drawers: 0, shelves: 1, handleType: "bar", handleSpacing: 160 }, settings);
+  assert.deepEqual([base.legs, base.hinges, base.handles, base.handleHoles, base.handleSpacing, base.shelfPins], [4, 4, 2, 4, 160, 4]);
+  const wide = cabinetHardware({ width: 1000, height: 720, legHeight: 120, doors: 0, drawers: 3, shelves: 0, handleType: "knob" }, settings);
+  assert.deepEqual([wide.legs, wide.handles, wide.handleHoles, wide.runnerPairs, wide.handleSpacing], [6, 3, 3, 3, 0]);
+  const wall = cabinetHardware({ width: 600, height: 720, legHeight: 0, doors: 1, drawers: 0, shelves: 2, handleType: "none" }, settings);
+  assert.deepEqual([wall.legs, wall.handles, wall.handleHoles], [0, 0, 0]);
+});

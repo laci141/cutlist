@@ -8,7 +8,7 @@
   const STORE_LANG = "cutlist.lang.v1";
 
   const t = I18n.t;
-  const VIEWS = ["plan", "parts", "kitchen", "materials", "edging", "projects"];
+  const VIEWS = ["plan", "parts", "kitchen", "hardware", "materials", "edging", "projects"];
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
   const cabType = (k) => t("cab.type." + k);
@@ -118,6 +118,17 @@
   function commit() {
     save();
     render();
+    flashSaved();
+  }
+
+  /** Visible save confirmation in the top bar (aria-live, fades after 1.6 s). */
+  function flashSaved() {
+    const chip = $("#savedChip");
+    if (!chip) return;
+    chip.textContent = t("save.ok");
+    chip.classList.add("show");
+    clearTimeout(flashSaved.timer);
+    flashSaved.timer = setTimeout(() => chip.classList.remove("show"), 1600);
   }
 
   /** Manual parts plus parts generated from every cabinet. */
@@ -300,40 +311,60 @@
     });
   }
 
+  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "legHeight", "heightMode", "handleType", "handleSpacing"];
+
+  /** Reads the cabinet form into a cabinet object (numbers parsed, defaults applied). */
+  function readCabinetForm(form, id) {
+    const f = new FormData(form);
+    const type = String(f.get("type"));
+    return {
+      id,
+      name: String(f.get("name")).trim() || `${t("cab.short." + type)} ${num(f.get("width")) / 10}`,
+      type,
+      width: num(f.get("width")),
+      height: num(f.get("height")),
+      depth: num(f.get("depth")),
+      shelves: Math.max(0, Math.round(num(f.get("shelves")))),
+      doors: Math.max(0, Math.round(num(f.get("doors")))),
+      drawers: Math.max(0, Math.round(num(f.get("drawers")))),
+      legHeight: Math.max(0, num(f.get("legHeight"))),
+      heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
+      handleType: ["none", "knob", "bar"].includes(f.get("handleType")) ? String(f.get("handleType")) : "none",
+      handleSpacing: num(f.get("handleSpacing"), 128),
+    };
+  }
+
   function cabinetDialog(cab) {
     const isNew = !cab;
-    const c = cab || { id: uid(), name: "", type: "base", ...Cutlist.CABINET_DEFAULTS.base };
+    const type = (cab && cab.type) || "base";
+    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], ...(cab || {}) };
+    const opt = (value, current, label) => `<option value="${value}" ${String(value) === String(current) ? "selected" : ""}>${esc(label)}</option>`;
     const { form } = openModal({
       title: t(isNew ? "cab.addTitle" : "cab.editTitle"),
       submitLabel: t(isNew ? "btn.addCabinet" : "btn.save"),
       body: `
         <div class="grid cols-2">
           <label class="field">${t("f.name")}<input name="name" value="${esc(c.name)}" placeholder="${esc(t("cab.placeholder"))}"></label>
-          <label class="field">${t("f.type")}<select name="type">${CAB_KEYS.map((k) => `<option value="${k}" ${k === c.type ? "selected" : ""}>${esc(cabType(k))}</option>`).join("")}</select></label>
+          <label class="field">${t("f.type")}<select name="type">${CAB_KEYS.map((k) => opt(k, c.type, cabType(k))).join("")}</select></label>
           <label class="field">${t("f.cabWidth")}<input name="width" inputmode="decimal" value="${c.width}"></label>
-          <label class="field">${t("f.cabHeight")}<input name="height" inputmode="decimal" value="${c.height}"></label>
           <label class="field">${t("f.cabDepth")}<input name="depth" inputmode="decimal" value="${c.depth}"></label>
+          <label class="field">${t("f.cabHeightAny")}<input name="height" inputmode="decimal" value="${c.height}"></label>
+          <label class="field">${t("cab.heightMode")}<select name="heightMode">${opt("carcass", c.heightMode, t("cab.mode.carcass"))}${opt("total", c.heightMode, t("cab.mode.total"))}</select></label>
+          <label class="field">${t("cab.legHeight")}<input name="legHeight" inputmode="decimal" value="${c.legHeight}"></label>
           <label class="field">${t("f.shelves")}<input name="shelves" type="number" min="0" step="1" value="${c.shelves}"></label>
           <label class="field">${t("f.doors")}<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
           <label class="field">${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
+          <label class="field">${t("cab.handle")}<select name="handleType">${["none", "knob", "bar"].map((k) => opt(k, c.handleType, t("cab.handle." + k))).join("")}</select></label>
+          <label class="field">${t("cab.handleSpacing")}<select name="handleSpacing">${Cutlist.HANDLE_SPACINGS.map((v) => opt(v, c.handleSpacing, v + " mm")).join("")}</select></label>
         </div>
+        <p class="warn-box" id="cabHeights" style="margin:12px 0 0;color:var(--text);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.10)"></p>
         <p class="hint">${t("cab.hint")}</p>
         <div id="cabPreview" style="margin-top:12px"></div>`,
       onSubmit(form) {
-        const f = new FormData(form);
-        const next = {
-          id: c.id,
-          name: String(f.get("name")).trim() || `${t("cab.short." + f.get("type"))} ${num(f.get("width")) / 10}`,
-          type: String(f.get("type")),
-          width: num(f.get("width")),
-          height: num(f.get("height")),
-          depth: num(f.get("depth")),
-          shelves: Math.max(0, Math.round(num(f.get("shelves")))),
-          doors: Math.max(0, Math.round(num(f.get("doors")))),
-          drawers: Math.max(0, Math.round(num(f.get("drawers")))),
-        };
-        const t = num(state.settings.carcassThickness, 18);
-        if (next.width <= 2 * t || next.height <= 2 * t || next.depth <= 40) {
+        const next = readCabinetForm(form, c.id);
+        const thick = num(state.settings.carcassThickness, 18);
+        const { carcass } = Cutlist.cabinetHeights(next);
+        if (next.width <= 2 * thick || carcass <= 2 * thick || next.depth <= 40) {
           toast(t("cab.tooSmall"));
           return false;
         }
@@ -345,22 +376,42 @@
     });
 
     const preview = () => {
-      const f = new FormData(form);
-      const tmp = { id: "preview", name: "", type: f.get("type"), width: num(f.get("width")), height: num(f.get("height")), depth: num(f.get("depth")), shelves: num(f.get("shelves")), doors: num(f.get("doors")), drawers: num(f.get("drawers")) };
+      const tmp = readCabinetForm(form, "preview");
+      tmp.name = "";
+      const h = Cutlist.cabinetHeights(tmp);
+      $("#cabHeights", form).textContent = t("cab.heightSummary", { c: fmt(h.carcass), l: fmt(h.legs), t: fmt(h.total) });
+      form.handleSpacing.disabled = tmp.handleType !== "bar";
       const parts = Cutlist.cabinetParts(tmp, state.settings);
+      const hw = Cutlist.cabinetHardware(tmp, state.settings);
       $("#cabPreview", form).innerHTML = `
         <div class="table-wrap"><table>
           <thead><tr><th>${t("f.part")}</th><th class="num">L</th><th class="num">W</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th></tr></thead>
           <tbody>${parts.map((p) => `<tr><td>${esc(t("pn." + p.partKey))}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(matName(materialById(p.material)))}</td></tr>`).join("")}</tbody>
-        </table></div>`;
+        </table></div>
+        <p class="hint">${hardwareSummary(hw)}</p>`;
     };
     form.type.addEventListener("change", () => {
       const d = Cutlist.CABINET_DEFAULTS[form.type.value];
-      for (const k of ["width", "height", "depth", "shelves", "doors", "drawers"]) form[k].value = d[k];
+      for (const k of CAB_FIELDS) form[k].value = d[k];
       preview();
     });
     form.addEventListener("input", preview);
+    form.addEventListener("change", preview);
     preview();
+  }
+
+  /** One-line hardware summary for a cabinet (only non-zero items). */
+  function hardwareSummary(hw) {
+    const items = [
+      [hw.legs, t("hw.legs") + (hw.legs ? ` (${t("hw.legNote", { h: fmt(hw.legHeight) })})` : "")],
+      [hw.hinges, t("hw.hinges")],
+      [hw.handleType === "bar" ? hw.handles : 0, t("hw.handles") + ` (${t("hw.barNote", { s: hw.handleSpacing })})`],
+      [hw.handleType === "knob" ? hw.handles : 0, t("hw.knobs")],
+      [hw.handleHoles, t("hw.holes")],
+      [hw.runnerPairs, t("hw.runners")],
+      [hw.shelfPins, t("hw.pins")],
+    ].filter(([n]) => n > 0);
+    return items.map(([n, label]) => `${n} × ${esc(label)}`).join(" · ");
   }
 
   function partInfoDialog(partId, copy, sheetNo, materialName) {
@@ -664,21 +715,49 @@
     });
   }
 
+  /** Front view: carcass, fronts, handles (dot = knob, bar = 2-point handle) and legs. */
   function cabinetSketch(c) {
-    const s = 100 / Math.max(c.width, c.height);
-    const w = c.width * s;
-    const h = c.height * s;
+    const { carcass, legs } = Cutlist.cabinetHeights(c);
+    const total = carcass + legs;
+    const sc = 96 / Math.max(c.width, total, 1);
+    const w = c.width * sc;
+    const h = carcass * sc;
+    const lh = legs * sc;
     const x0 = (110 - w) / 2;
-    const y0 = (105 - h) / 2;
+    const y0 = (105 - h - lh) / 2;
+    const ht = c.handleType || "none";
+    const bar = Math.max(4, Math.min(w * 0.4, (num(c.handleSpacing, 128) + 20) * sc));
+    const handle = (cx, cy, vertical) => {
+      if (ht === "knob") return `<circle cx="${cx}" cy="${cy}" r="1.8" fill="#fff"/>`;
+      if (ht !== "bar") return "";
+      return vertical
+        ? `<line x1="${cx}" x2="${cx}" y1="${cy - bar / 2}" y2="${cy + bar / 2}" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`
+        : `<line x1="${cx - bar / 2}" x2="${cx + bar / 2}" y1="${cy}" y2="${cy}" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
+    };
     let fronts = "";
     if (c.drawers > 0) {
       const dh = h / c.drawers;
-      for (let i = 0; i < c.drawers; i++) fronts += `<rect x="${x0 + 1}" y="${y0 + i * dh + 1}" width="${w - 2}" height="${dh - 2}" rx="1.5" fill="rgba(168,85,247,.35)" stroke="rgba(255,255,255,.6)"/><line x1="${x0 + w / 2 - 6}" x2="${x0 + w / 2 + 6}" y1="${y0 + i * dh + 5}" y2="${y0 + i * dh + 5}" stroke="#fff" stroke-width="1.5"/>`;
+      for (let i = 0; i < c.drawers; i++) {
+        fronts += `<rect x="${x0 + 1}" y="${y0 + i * dh + 1}" width="${w - 2}" height="${dh - 2}" rx="1.5" fill="rgba(168,85,247,.35)" stroke="rgba(255,255,255,.6)"/>`;
+        fronts += handle(x0 + w / 2, y0 + i * dh + Math.min(6, dh / 2), false);
+      }
     } else if (c.doors > 0) {
       const dw = w / c.doors;
-      for (let i = 0; i < c.doors; i++) fronts += `<rect x="${x0 + i * dw + 1}" y="${y0 + 1}" width="${dw - 2}" height="${h - 2}" rx="1.5" fill="rgba(56,189,248,.3)" stroke="rgba(255,255,255,.6)"/>`;
+      for (let i = 0; i < c.doors; i++) {
+        fronts += `<rect x="${x0 + i * dw + 1}" y="${y0 + 1}" width="${dw - 2}" height="${h - 2}" rx="1.5" fill="rgba(56,189,248,.3)" stroke="rgba(255,255,255,.6)"/>`;
+        const right = c.doors === 1 || i % 2 === 0;
+        const hx = x0 + i * dw + (right ? dw - 4 : 4);
+        const hy = c.type === "wall" ? y0 + h - Math.min(10, h / 4) : y0 + Math.min(10, h / 4);
+        fronts += handle(hx, hy, true);
+      }
     }
-    return `<svg class="cab-svg" viewBox="0 0 110 105" aria-hidden="true"><rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.5)"/>${fronts}</svg>`;
+    const legCount = legs > 0 ? (c.width > 800 ? 3 : 2) : 0;
+    let legSvg = "";
+    for (let i = 0; i < legCount; i++) {
+      const lx = legCount === 2 ? x0 + 4 + i * (w - 8) : x0 + 4 + i * ((w - 8) / 2);
+      legSvg += `<rect x="${lx - 1.5}" y="${y0 + h}" width="3" height="${lh}" fill="rgba(255,255,255,.55)"/>`;
+    }
+    return `<svg class="cab-svg" viewBox="0 0 110 105" aria-hidden="true"><rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.5)"/>${fronts}${legSvg}</svg>`;
   }
 
   function renderKitchen() {
@@ -701,8 +780,9 @@
           <div class="glass-panel cab-card" data-id="${esc(c.id)}">
             ${cabinetSketch(c)}
             <h3>${esc(c.name)}</h3>
-            <div class="muted" style="font-size:13px">${esc(cabType(c.type))} · ${c.width} × ${c.height} × ${c.depth} mm</div>
+            <div class="muted" style="font-size:13px">${esc(cabType(c.type))} · ${c.width} × ${fmt(Cutlist.cabinetHeights(c).carcass)} × ${c.depth} mm</div>
             <div class="muted" style="font-size:13px">${t("kit.pieces", { n, s: c.shelves, d: c.doors, dr: c.drawers })}</div>
+            <div class="muted" style="font-size:13px">${(() => { const h = Cutlist.cabinetHeights(c); return t("kit.heights", { t: fmt(h.total), l: fmt(h.legs) }); })()} · ${esc(t("cab.handle." + (c.handleType || "none")))}${c.handleType === "bar" ? " " + num(c.handleSpacing, 128) + " mm" : ""}</div>
             <div class="actions">
               <button class="btn" type="button" data-edit>${t("btn.edit")}</button>
               <button class="btn" type="button" data-dup>${t("btn.duplicate")}</button>
@@ -902,6 +982,47 @@
     el.innerHTML = `<h1 class="print-only">${esc(t("labels.title", { name: state.name }))}</h1><div class="labels">${cards.join("")}</div>`;
   }
 
+  function renderHardware() {
+    const el = $("#view-hardware");
+    if (!state.cabinets.length) {
+      el.innerHTML = `<div class="glass-panel empty">${t("hw.empty")}</div>`;
+      return;
+    }
+    const rows = state.cabinets.map((c) => ({ c, hw: Cutlist.cabinetHardware(c, state.settings) }));
+    const sum = (f) => rows.reduce((s, r) => s + f(r.hw), 0);
+    const legGroups = {};
+    for (const { hw } of rows) if (hw.legs) legGroups[hw.legHeight] = (legGroups[hw.legHeight] || 0) + hw.legs;
+    const barGroups = {};
+    for (const { hw } of rows) if (hw.handleType === "bar" && hw.handles) barGroups[hw.handleSpacing] = (barGroups[hw.handleSpacing] || 0) + hw.handles;
+    const totals = [
+      ...Object.entries(legGroups).map(([h, n]) => [t("hw.legs"), n, t("hw.legNote", { h: fmt(h) })]),
+      [t("hw.hinges"), sum((h) => h.hinges), "Ø35 mm"],
+      ...Object.entries(barGroups).map(([sp, n]) => [t("hw.handles"), n, t("hw.barNote", { s: sp })]),
+      [t("hw.knobs"), sum((h) => (h.handleType === "knob" ? h.handles : 0)), ""],
+      [t("hw.holes"), sum((h) => h.handleHoles), "Ø5 mm"],
+      [t("hw.runners"), sum((h) => h.runnerPairs), ""],
+      [t("hw.pins"), sum((h) => h.shelfPins), "Ø5 mm"],
+    ].filter((r) => r[1] > 0);
+    el.innerHTML = `
+      <div class="glass-panel">
+        <h2>${t("hw.title")}</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>${t("hw.item")}</th><th class="num">${t("hw.count")}</th><th>${t("hw.notes")}</th></tr></thead>
+          <tbody>${totals.map(([a, n, note]) => `<tr><td>${esc(a)}</td><td class="num">${n}</td><td class="muted">${esc(note)}</td></tr>`).join("")}</tbody>
+        </table></div>
+        <p class="hint">${t("hw.hingeHint")}</p>
+        <p class="hint">${t("hw.legHint")}</p>
+        <p class="hint">${t("hw.drillHint")}</p>
+      </div>
+      <div class="glass-panel">
+        <h2>${t("hw.perCabinet")}</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>${t("hw.cabinet")}</th><th class="num">${t("hw.legs")}</th><th class="num">${t("hw.hinges")}</th><th>${t("cab.handle")}</th><th class="num">${t("hw.holes")}</th><th class="num">${t("hw.runners")}</th><th class="num">${t("hw.pins")}</th></tr></thead>
+          <tbody>${rows.map(({ c, hw }) => `<tr><td>${esc(c.name)}</td><td class="num">${hw.legs}</td><td class="num">${hw.hinges}</td><td>${hw.handles ? hw.handles + " × " + esc(t("cab.handle." + hw.handleType)) + (hw.handleSpacing ? " " + hw.handleSpacing + " mm" : "") : "–"}</td><td class="num">${hw.handleHoles}</td><td class="num">${hw.runnerPairs}</td><td class="num">${hw.shelfPins}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </div>`;
+  }
+
   function render() {
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
     document.querySelectorAll(".nav-btn").forEach((b) => {
@@ -920,7 +1041,7 @@
     const em = edgeTotals(plan.parts).meters;
     $("#badge-edging").textContent = em ? `${fmt(em)} m` : "";
 
-    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects })[view]();
+    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware })[view]();
   }
 
   // ------------------------------------------------------------------ events
@@ -961,7 +1082,7 @@
     else if (e.key === "k" || e.key === "K") { e.preventDefault(); cabinetDialog(); }
     else if (e.key === "?") helpDialog();
     else if (e.key === "[") isMobile() ? setDrawer(!app.classList.contains("drawer-open")) : setCollapsed(!app.classList.contains("collapsed"));
-    else if (/^[1-6]$/.test(e.key)) go(views[Number(e.key) - 1]);
+    else if (/^[1-7]$/.test(e.key)) go(views[Number(e.key) - 1]);
   });
 
   /** Static texts in index.html: data-i18n (text), data-i18n-title, data-i18n-aria. */
