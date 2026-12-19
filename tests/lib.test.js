@@ -132,3 +132,34 @@ test("hardware counts legs, hinges, handles and holes", () => {
   const wall = cabinetHardware({ width: 600, height: 720, legHeight: 0, doors: 1, drawers: 0, shelves: 2, handleType: "none" }, settings);
   assert.deepEqual([wall.legs, wall.handles, wall.handleHoles], [0, 0, 0]);
 });
+
+const { cabinetRoles } = require("../src/lib.js");
+
+test("side thickness of the chosen boards sets the inner width", () => {
+  const mats = [{ id: "oak22", thickness: 22 }, { id: "carcass", thickness: 18 }, { id: "white16", thickness: 16 }];
+  const parts = cabinetParts(
+    { id: "c", name: "S", type: "sink", width: 800, height: 720, depth: 560, shelves: 1, doors: 2, drawers: 0, materials: { sideL: "oak22", sideR: "white16", body: "carcass", shelf: "white16" } },
+    { carcassThickness: 18, frontGap: 3 },
+    mats,
+  );
+  const by = Object.fromEntries(parts.map((p) => [p.name, p]));
+  assert.ok(!by["S · Side"], "different sides are listed separately");
+  assert.equal(by["S · Left side"].material, "oak22");
+  assert.equal(by["S · Right side"].material, "white16");
+  assert.equal(by["S · Bottom"].length, 800 - 22 - 16);
+  assert.equal(by["S · Shelf"].material, "white16");
+});
+
+test("worktop is added per floor cabinet only when enabled", () => {
+  const s = { carcassThickness: 18, frontGap: 3 };
+  const base = cabinetParts({ id: "b", name: "B", type: "base", width: 600, height: 720, depth: 560, shelves: 0, doors: 1, drawers: 0, worktop: true }, s, []);
+  const wt = base.find((p) => p.name === "B · Worktop");
+  assert.deepEqual([wt.length, wt.width, wt.material, wt.edgeBand], [600, 600, "worktop", "eb-decor"]);
+  const wall = cabinetParts({ id: "w", name: "W", type: "wall", width: 600, height: 720, depth: 320, shelves: 0, doors: 1, drawers: 0, worktop: true }, s, []);
+  assert.ok(!wall.some((p) => p.name === "W · Worktop"));
+});
+
+test("old cabinets without roles fall back to the classic boards", () => {
+  const r = cabinetRoles({});
+  assert.deepEqual([r.materials.sideL, r.materials.back, r.materials.front, r.edges.front], ["carcass", "back", "front", "eb-decor"]);
+});

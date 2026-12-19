@@ -12,7 +12,16 @@
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
   const cabType = (k) => t("cab.type." + k);
-  const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf"];
+  const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf", "worktop"];
+
+  /** Default edge band names follow the language unless the user renamed them. */
+  function ebName(e) {
+    if (!e) return t("cab.noEdge");
+    for (const key of ["eb.white", "eb.decor"]) {
+      if (I18n.LANGS.some((l) => I18n.STRINGS[l][key] === e.name)) return t(key);
+    }
+    return e.name;
+  }
 
   /** Shows default board names in the current language unless the user renamed them. */
   function matName(m) {
@@ -81,11 +90,23 @@
         { id: "carcass", name: t("mat.carcass"), length: 2800, width: 2070, thickness: 18, grain: false, price: 0 },
         { id: "front", name: t("mat.front"), length: 2800, width: 2070, thickness: 18, grain: true, price: 0 },
         { id: "back", name: t("mat.back"), length: 2800, width: 2070, thickness: 3, grain: false, price: 0 },
+        defaultWorktop(),
       ],
+      edgebands: defaultEdgebands(),
+      cabDefaults: defaultCabRoles(),
       parts: [],
       cabinets: [],
     };
   }
+
+  /** Worktop board: assumption 4100 × 600 × 38 mm, the common EU stock size. */
+  const defaultWorktop = () => ({ id: "worktop", name: t("mat.worktop"), length: 4100, width: 600, thickness: 38, grain: true, price: 0 });
+  const defaultEdgebands = () => [
+    { id: "eb-white", name: t("eb.white"), thickness: 0.8, price: 0 },
+    { id: "eb-decor", name: t("eb.decor"), thickness: 2, price: 0 },
+  ];
+  const defaultCabRoles = () => ({ materials: { ...Cutlist.ROLE_DEFAULTS }, edges: { ...Cutlist.EDGE_DEFAULTS }, worktop: false });
+  const BOARD_ROLES = ["sideL", "sideR", "body", "shelf", "back", "front", "worktop"];
 
   function demoState() {
     const s = defaultState();
@@ -110,10 +131,17 @@
 
   let state = migrate(load(STORE_CURRENT)) || defaultState();
 
-  /** Fills fields added in later versions (legs, height mode, handles) into older saved cabinets. */
+  /** Fills fields added in later versions (legs, handles, material roles, edge bands) into older projects. */
   function migrate(st) {
     if (!st || !Array.isArray(st.cabinets)) return st;
-    st.cabinets = st.cabinets.map((c) => ({ ...Cutlist.CABINET_DEFAULTS[c.type], ...c, heightMode: c.heightMode || "carcass" }));
+    if (!Array.isArray(st.materials)) st.materials = [];
+    if (!st.materials.some((m) => m.id === "worktop")) st.materials.push(defaultWorktop());
+    if (!Array.isArray(st.edgebands) || !st.edgebands.length) st.edgebands = defaultEdgebands();
+    if (!st.cabDefaults) st.cabDefaults = defaultCabRoles();
+    st.cabinets = st.cabinets.map((c) => {
+      const roles = Cutlist.cabinetRoles(c);
+      return { ...Cutlist.CABINET_DEFAULTS[c.type], ...c, heightMode: c.heightMode || "carcass", materials: roles.materials, edges: roles.edges, worktop: Boolean(c.worktop) };
+    });
     return st;
   }
   let view = (location.hash || "#plan").slice(1);
@@ -157,7 +185,7 @@
   /** Manual parts plus parts generated from every cabinet. */
   function allParts() {
     const fromCabinets = state.cabinets.flatMap((cab) =>
-      Cutlist.cabinetParts(cab, state.settings).map((p, i) => ({ ...p, name: partName(p), id: `${cab.id}-${i}`, generated: true })),
+      Cutlist.cabinetParts(cab, state.settings, state.materials).map((p, i) => ({ ...p, name: partName(p), id: `${cab.id}-${i}`, generated: true })),
     );
     return state.parts.concat(fromCabinets);
   }
@@ -184,6 +212,20 @@
     const withWaste = mm * (1 + num(state.settings.edgeWaste) / 100);
     return { mm, meters: withWaste / 1000, rawMeters: mm / 1000 };
   }
+
+  const bandOf = (p) => (state.edgebands || []).find((e) => e.id === (p.edgeBand || "eb-white")) || (state.edgebands || [])[0];
+
+  /** Edge banding per band type: net/buy metres and cost (band price, else the old global price). */
+  function edgeByBand(parts) {
+    return (state.edgebands || []).map((e) => {
+      const ps = parts.filter((p) => bandOf(p) === e);
+      const tot = edgeTotals(ps);
+      const price = num(e.price) || num(state.settings.edgePrice);
+      return { e, ...tot, cost: tot.meters * price };
+    }).filter((x) => x.mm > 0);
+  }
+
+  const edgeCost = (parts) => edgeByBand(parts).reduce((s, x) => s + x.cost, 0);
 
   // ------------------------------------------------------------------ layout
 
@@ -284,6 +326,9 @@
   const materialOptions = (selected) =>
     state.materials.map((m) => `<option value="${esc(m.id)}" ${m.id === selected ? "selected" : ""}>${esc(matName(m))}</option>`).join("");
 
+  const bandOptions = (selected) =>
+    (state.edgebands || []).map((e) => `<option value="${esc(e.id)}" ${e.id === selected ? "selected" : ""}>${esc(ebName(e))}</option>`).join("");
+
   const edgeChecks = (edges = {}) => ["L1", "L2", "W1", "W2"].map((k) => `
     <label style="display:inline-flex;gap:6px;align-items:center;margin-right:12px">
       <input type="checkbox" name="edge_${k}" ${edges[k] ? "checked" : ""}> ${k}
@@ -304,6 +349,7 @@
           <label class="field">${t("f.widthMm")}<input name="width" inputmode="decimal" value="${p.width}"></label>
           <label class="field">${t("f.quantity")}<input name="qty" type="number" min="1" step="1" value="${p.qty}"></label>
           <label class="field">${t("f.material")}<select name="material">${materialOptions(p.material)}</select></label>
+          <label class="field" style="grid-column:1/-1">${t("f.edgeBand")}<select name="edgeBand">${bandOptions(p.edgeBand || "eb-white")}</select></label>
         </div>
         <p class="hint">${t("part.edgeHint")}</p>
         <div>${edgeChecks(p.edges)}</div>
@@ -319,6 +365,7 @@
           width: num(f.get("width")),
           qty: Math.max(1, Math.round(num(f.get("qty"), 1))),
           material: String(f.get("material")),
+          edgeBand: String(f.get("edgeBand") || "eb-white"),
           grain: f.get("grain") === "on",
           edges: { L1: f.get("edge_L1") === "on", L2: f.get("edge_L2") === "on", W1: f.get("edge_W1") === "on", W2: f.get("edge_W2") === "on" },
         };
@@ -354,13 +401,38 @@
       heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
       handleType: ["none", "knob", "bar"].includes(f.get("handleType")) ? String(f.get("handleType")) : "none",
       handleSpacing: num(f.get("handleSpacing"), 128),
+      materials: Object.fromEntries(BOARD_ROLES.map((r) => [r, String(f.get("mat_" + r) || Cutlist.ROLE_DEFAULTS[r])])),
+      edges: Object.fromEntries(Object.keys(Cutlist.EDGE_DEFAULTS).map((r) => [r, String(f.get("eb_" + r) || Cutlist.EDGE_DEFAULTS[r])])),
+      worktop: f.get("worktop") === "on",
     };
+  }
+
+  /** Materials section of the cabinet dialog: board + edge band per role. */
+  function roleRows(c) {
+    const roles = Cutlist.cabinetRoles(c);
+    const row = (r, sub) => `
+      <div class="role-row" data-role="${r}">
+        <div class="role-lbl">${r === "worktop" ? `<label><input type="checkbox" name="worktop" ${c.worktop ? "checked" : ""}> ${t("role.worktop")}</label>` : t("role." + r)}${sub ? `<small>${t(sub)}</small>` : ""}</div>
+        <select name="mat_${r}" aria-label="${esc(t("role." + r))}">${materialOptions(roles.materials[r])}</select>
+        ${r === "back"
+          ? `<select disabled aria-label="${esc(t("f.edgeBand"))}"><option>${esc(t("cab.noEdge"))}</option></select>`
+          : `<select name="eb_${r}" aria-label="${esc(t("f.edgeBand"))}">${bandOptions(roles.edges[r])}</select>`}
+      </div>`;
+    return `
+      <div class="role-head">${t("cab.materials")}</div>
+      ${row("sideL")}${row("sideR")}${row("body")}${row("shelf")}${row("back")}${row("front", "role.frontSub")}${row("worktop", "role.worktopSub")}
+      <p class="hint" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn" type="button" data-roles="same">${t("cab.sameAll")}</button>
+        <button class="btn" type="button" data-roles="load">${t("cab.loadDefaults")}</button>
+        <button class="btn" type="button" data-roles="save">${t("cab.saveDefaults")}</button>
+      </p>`;
   }
 
   function cabinetDialog(cab) {
     const isNew = !cab;
     const type = (cab && cab.type) || "base";
-    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], ...(cab || {}) };
+    const d = state.cabDefaults || defaultCabRoles();
+    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], materials: { ...d.materials }, edges: { ...d.edges }, worktop: d.worktop, ...(cab || {}) };
     const opt = (value, current, label) => `<option value="${value}" ${String(value) === String(current) ? "selected" : ""}>${esc(label)}</option>`;
     const { form } = openModal({
       title: t(isNew ? "cab.addTitle" : "cab.editTitle"),
@@ -380,6 +452,7 @@
           <label class="field">${t("cab.handle")}<select name="handleType">${["none", "knob", "bar"].map((k) => opt(k, c.handleType, t("cab.handle." + k))).join("")}</select></label>
           <label class="field">${t("cab.handleSpacing")}<select name="handleSpacing">${Cutlist.HANDLE_SPACINGS.map((v) => opt(v, c.handleSpacing, v + " mm")).join("")}</select></label>
         </div>
+        ${roleRows(c)}
         <p class="warn-box" id="cabHeights" style="margin:12px 0 0;color:var(--text);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.10)"></p>
         <p class="hint">${t("cab.hint")}</p>
         <div id="cabPreview" style="margin-top:12px"></div>`,
@@ -387,7 +460,7 @@
         const next = readCabinetForm(form, c.id);
         const thick = num(state.settings.carcassThickness, 18);
         const { carcass } = Cutlist.cabinetHeights(next);
-        if (next.width <= 2 * thick || carcass <= 2 * thick || next.depth <= 40) {
+        if (innerWidth(next) <= 0 || carcass <= 2 * thick || next.depth <= 40) {
           toast(t("cab.tooSmall"));
           return false;
         }
@@ -402,9 +475,15 @@
       const tmp = readCabinetForm(form, "preview");
       tmp.name = "";
       const h = Cutlist.cabinetHeights(tmp);
-      $("#cabHeights", form).textContent = t("cab.heightSummary", { c: fmt(h.carcass), l: fmt(h.legs), t: fmt(h.total) });
+      const tl = thickOf(tmp.materials.sideL);
+      const tr = thickOf(tmp.materials.sideR);
+      $("#cabHeights", form).innerHTML = `${esc(t("cab.heightSummary", { c: fmt(h.carcass), l: fmt(h.legs), t: fmt(h.total) }))}<br>${esc(t("cab.innerWidth", { w: fmt(tmp.width), l: fmt(tl, 1), r: fmt(tr, 1), i: fmt(innerWidth(tmp), 1) }))}`;
       form.handleSpacing.disabled = tmp.handleType !== "bar";
-      const parts = Cutlist.cabinetParts(tmp, state.settings);
+      const floor = Cutlist.FLOOR_TYPES.includes(tmp.type);
+      form.worktop.disabled = !floor;
+      form.mat_worktop.disabled = !floor || !form.worktop.checked;
+      form.eb_worktop.disabled = form.mat_worktop.disabled;
+      const parts = Cutlist.cabinetParts(tmp, state.settings, state.materials);
       const hw = Cutlist.cabinetHardware(tmp, state.settings);
       $("#cabPreview", form).innerHTML = `
         <div class="table-wrap"><table>
@@ -418,10 +497,35 @@
       for (const k of CAB_FIELDS) form[k].value = d[k];
       preview();
     });
+    form.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-roles]");
+      if (!b) return;
+      if (b.dataset.roles === "same") {
+        for (const r of ["sideR", "body", "shelf"]) {
+          form["mat_" + r].value = form.mat_sideL.value;
+          form["eb_" + r].value = form.eb_sideL.value;
+        }
+      } else if (b.dataset.roles === "load") {
+        const def = state.cabDefaults || defaultCabRoles();
+        for (const r of BOARD_ROLES) if (def.materials[r] && form["mat_" + r]) form["mat_" + r].value = def.materials[r];
+        for (const r of Object.keys(Cutlist.EDGE_DEFAULTS)) if (def.edges[r] && form["eb_" + r]) form["eb_" + r].value = def.edges[r];
+        form.worktop.checked = Boolean(def.worktop);
+      } else {
+        const cur = readCabinetForm(form, "defaults");
+        state.cabDefaults = { materials: cur.materials, edges: cur.edges, worktop: cur.worktop };
+        save();
+        flashSaved();
+        toast(t("cab.defaultsSaved"));
+      }
+      preview();
+    });
     form.addEventListener("input", preview);
     form.addEventListener("change", preview);
     preview();
   }
+
+  const thickOf = (id) => num((materialById(id) || {}).thickness, num(state.settings.carcassThickness, 18)) || num(state.settings.carcassThickness, 18);
+  const innerWidth = (cab) => num(cab.width) - thickOf(Cutlist.cabinetRoles(cab).materials.sideL) - thickOf(Cutlist.cabinetRoles(cab).materials.sideR);
 
   /** One-line hardware summary for a cabinet (only non-zero items). */
   function hardwareSummary(hw) {
@@ -494,7 +598,7 @@
       try {
         const data = JSON.parse(await file.text());
         if (!Array.isArray(data.parts) || !Array.isArray(data.materials)) throw new Error(t("exp.notCutlist"));
-        state = { ...defaultState(), ...data };
+        state = migrate({ ...defaultState(), ...data });
         commit();
         toast(t("exp.opened", { name: state.name }));
         backdrop.querySelector("[data-close]").click();
@@ -546,10 +650,10 @@
   const toCsv = (rows) => "\uFEFF" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n");
 
   function partsRows(num0) {
-    const rows = [[t("csv.part"), t("csv.material"), t("csv.length"), t("csv.width"), t("csv.qty"), t("csv.grain"), "L1", "L2", "W1", "W2"]];
+    const rows = [[t("csv.part"), t("csv.material"), t("csv.length"), t("csv.width"), t("csv.qty"), t("csv.grain"), "L1", "L2", "W1", "W2", t("f.edgeBand")]];
     for (const p of allParts()) {
       const e = p.edges || {};
-      rows.push([p.name, matName(materialById(p.material)), num0(p.length), num0(p.width), p.qty, t(p.grain ? "info.yes" : "info.no"), e.L1 ? 1 : 0, e.L2 ? 1 : 0, e.W1 ? 1 : 0, e.W2 ? 1 : 0]);
+      rows.push([p.name, matName(materialById(p.material)), num0(p.length), num0(p.width), p.qty, t(p.grain ? "info.yes" : "info.no"), e.L1 ? 1 : 0, e.L2 ? 1 : 0, e.W1 ? 1 : 0, e.W2 ? 1 : 0, Cutlist.edgeLength(p) > 0 ? ebName(bandOf(p)) : ""]);
     }
     return rows;
   }
@@ -590,7 +694,7 @@
    */
   function downloadXlsx() {
     const sheets = [
-      { name: t("nav.parts"), rows: partsRows(round1), left: [0, 1] },
+      { name: t("nav.parts"), rows: partsRows(round1), left: [0, 1, 10] },
       { name: t("nav.plan"), rows: layoutRows(round1), left: [0, 2] },
       { name: t("nav.hardware"), rows: hardwareRows(), left: [0, 4] },
     ];
@@ -695,7 +799,7 @@
     const edges = edgeTotals(plan.parts);
     const cur = esc(state.settings.currency);
     const boardCost = groups.reduce((s, g) => s + g.result.sheetCount * num(g.material.price), 0);
-    const cost = boardCost + edges.meters * num(state.settings.edgePrice);
+    const cost = boardCost + edgeCost(plan.parts);
     const unplaced = groups.flatMap((g) => g.result.unplaced.map((u) => ({ ...u, material: g.material })));
     const offcutCount = groups.reduce((s, g) => s + g.result.sheets.reduce((a, sh) => a + sh.offcuts.length, 0), 0);
 
@@ -858,7 +962,7 @@
         <p class="hint" style="margin-top:0">${t("kit.hint", { t: state.settings.carcassThickness, g: state.settings.frontGap })}</p>
       </div>
       ${state.cabinets.length ? `<div class="cards">${state.cabinets.map((c) => {
-        const n = Cutlist.cabinetParts(c, state.settings).reduce((s, p) => s + p.qty, 0);
+        const n = Cutlist.cabinetParts(c, state.settings, state.materials).reduce((s, p) => s + p.qty, 0);
         return `
           <div class="glass-panel cab-card" data-id="${esc(c.id)}">
             ${cabinetSketch(c)}
@@ -914,6 +1018,20 @@
         <p class="hint">${t("mat.hint")}</p>
       </div>
       <div class="glass-panel">
+        <div class="material-head"><h2>${t("eb.title")}</h2>
+          <button class="btn" type="button" data-add-eb style="margin-left:auto"><svg><use href="#i-plus"/></svg>${t("eb.add")}</button></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>${t("f.name")}</th><th class="num">${t("eb.thick")}</th><th class="num">${t("f.pricePerM")}</th><th></th></tr></thead>
+          <tbody>${(state.edgebands || []).map((e) => `
+            <tr data-eb="${esc(e.id)}">
+              <td><input class="name" data-f="name" value="${esc(ebName(e))}" aria-label="${esc(t("f.name"))}"></td>
+              <td><input data-f="thickness" inputmode="decimal" value="${e.thickness}" aria-label="${esc(t("eb.thick"))}"></td>
+              <td><input data-f="price" inputmode="decimal" value="${e.price}" aria-label="${esc(t("f.pricePerM"))}"></td>
+              <td>${["eb-white", "eb-decor"].includes(e.id) ? "" : `<button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: ebName(e) }))}"><svg><use href="#i-close"/></svg></button>`}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>
+      </div>
+      <div class="glass-panel">
         <h2>${t("set.title")}</h2>
         <form class="grid cols-4" id="settingsForm">
           <label class="field">${t("set.kerf")}<input name="kerf" inputmode="decimal" value="${s.kerf}"></label>
@@ -922,7 +1040,6 @@
           <label class="field">${t("set.carcass")}<input name="carcassThickness" inputmode="decimal" value="${s.carcassThickness}"></label>
           <label class="field">${t("set.frontGap")}<input name="frontGap" inputmode="decimal" value="${s.frontGap}"></label>
           <label class="field">${t("set.edgeWaste")}<input name="edgeWaste" inputmode="decimal" value="${s.edgeWaste}"></label>
-          <label class="field">${t("set.edgePrice")}<input name="edgePrice" inputmode="decimal" value="${s.edgePrice}"></label>
           <label class="field">${t("set.currency")}<input name="currency" value="${esc(s.currency)}" maxlength="5"></label>
         </form>
         <p class="hint">${t("set.hint")}</p>
@@ -947,6 +1064,27 @@
       });
     });
     $("[data-add-mat]", el).addEventListener("click", () => boardDialog());
+    el.querySelectorAll("tr[data-eb]").forEach((tr) => {
+      const e = state.edgebands.find((x) => x.id === tr.dataset.eb);
+      tr.addEventListener("change", (ev) => {
+        const f = ev.target.dataset.f;
+        if (f === "name") e.name = ev.target.value;
+        else if (f) e[f] = Math.max(0, num(ev.target.value));
+        commit();
+      });
+      tr.querySelector("[data-del]")?.addEventListener("click", () => {
+        state.edgebands = state.edgebands.filter((x) => x.id !== e.id);
+        const swap = (o) => { for (const k of Object.keys(o || {})) if (o[k] === e.id) o[k] = "eb-white"; };
+        state.cabinets.forEach((c) => swap(c.edges));
+        state.parts.forEach((p) => { if (p.edgeBand === e.id) p.edgeBand = "eb-white"; });
+        swap(state.cabDefaults && state.cabDefaults.edges);
+        commit();
+      });
+    });
+    $("[data-add-eb]", el).addEventListener("click", () => {
+      state.edgebands.push({ id: uid(), name: t("eb.newName"), thickness: 1, price: 0 });
+      commit();
+    });
     $("#settingsForm", el).addEventListener("change", (e) => {
       const { name, value } = e.target;
       state.settings[name] = name === "currency" ? value.trim() : Math.max(0, num(value));
@@ -1017,25 +1155,23 @@
     const el = $("#view-edging");
     const parts = allParts().filter((p) => Cutlist.edgeLength(p) > 0);
     const totals = edgeTotals(parts);
-    const byMat = state.materials.map((m) => {
-      const ps = parts.filter((p) => materialById(p.material).id === m.id);
-      return { m, ...edgeTotals(ps) };
-    }).filter((x) => x.mm > 0);
+    const byBand = edgeByBand(parts);
+    const cost = byBand.reduce((s, x) => s + x.cost, 0);
     el.innerHTML = `
       <div class="stats">
         <div class="glass-panel stat"><div class="stat-label">${t("edge.net")}</div><div class="stat-value">${fmt(totals.rawMeters, 2)} m</div></div>
         <div class="glass-panel stat"><div class="stat-label">${t("edge.buy")}</div><div class="stat-value">${fmt(totals.meters, 1)} m</div><div class="stat-sub">${t("edge.trimExtra", { p: fmt(state.settings.edgeWaste) })}</div></div>
-        <div class="glass-panel stat"><div class="stat-label">${t("edge.cost")}</div><div class="stat-value">${num(state.settings.edgePrice) > 0 ? fmt(totals.meters * num(state.settings.edgePrice)) + " " + esc(state.settings.currency) : "–"}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("edge.cost")}</div><div class="stat-value">${cost > 0 ? fmt(cost) + " " + esc(state.settings.currency) : "–"}</div></div>
       </div>
       <div class="glass-panel">
-        <h2>${t("edge.byBoard")}</h2>
-        ${byMat.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.board")}</th><th class="num">${t("edge.netM")}</th><th class="num">${t("edge.buyM")}</th></tr></thead>
-          <tbody>${byMat.map((x) => `<tr><td>${esc(matName(x.m))}</td><td class="num">${fmt(x.rawMeters, 2)}</td><td class="num">${fmt(x.meters, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("edge.none")}</p>`}
+        <h2>${t("edge.byBand")}</h2>
+        ${byBand.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.edgeBand")}</th><th class="num">${t("eb.thick")}</th><th class="num">${t("edge.netM")}</th><th class="num">${t("edge.buyM")}</th><th class="num">${t("edge.cost")}</th></tr></thead>
+          <tbody>${byBand.map((x) => `<tr><td>${esc(ebName(x.e))}</td><td class="num">${fmt(x.e.thickness, 1)}</td><td class="num">${fmt(x.rawMeters, 2)}</td><td class="num">${fmt(x.meters, 1)}</td><td class="num">${x.cost > 0 ? fmt(x.cost) + " " + esc(state.settings.currency) : "–"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("edge.none")}</p>`}
       </div>
       <div class="glass-panel">
         <h2>${t("edge.byPart")}</h2>
         ${parts.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.part")}</th><th>${t("f.edges")}</th><th class="num">${t("f.qty")}</th><th class="num">${t("f.total")}</th></tr></thead>
-          <tbody>${parts.map((p) => `<tr><td>${esc(p.name)}</td><td>${edgeChipButtons(p, false)}</td><td class="num">${p.qty}</td><td class="num">${fmt(Cutlist.edgeLength(p))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("edge.markHint")}</p>`}
+          <tbody>${parts.map((p) => `<tr><td>${esc(p.name)}</td><td>${edgeChipButtons(p, false)} <span class="muted">${esc(ebName(bandOf(p)))}</span></td><td class="num">${p.qty}</td><td class="num">${fmt(Cutlist.edgeLength(p))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("edge.markHint")}</p>`}
         <p class="hint">${t("edge.thumb")}</p>
       </div>`;
   }
@@ -1087,7 +1223,7 @@
     el.querySelectorAll("tr[data-name]").forEach((tr) => {
       const n = tr.dataset.name;
       tr.querySelector("[data-open]").addEventListener("click", () => {
-        state = { ...defaultState(), ...structuredClone(projects[n]) };
+        state = migrate({ ...defaultState(), ...structuredClone(projects[n]) });
         commit();
         toast(t("exp.opened", { name: n }));
       });

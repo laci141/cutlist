@@ -169,6 +169,12 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
   text-decoration: none;
 }
 .icon-btn { padding: 8px; }
+.role-head { margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
+.role-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 0.7fr); gap: 10px; align-items: center; margin-bottom: 8px; }
+.role-lbl { font-size: 13px; }
+.role-lbl small { display: block; color: var(--muted); font-size: 11px; }
+.role-lbl label { display: inline-flex; gap: 6px; align-items: center; }
+@media (max-width: 600px) { .role-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .role-lbl { grid-column: 1 / -1; } }
 .saved-chip {
   font-size: 13px;
   font-weight: 700;
