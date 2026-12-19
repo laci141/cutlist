@@ -12,7 +12,7 @@
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
   const cabType = (k) => t("cab.type." + k);
-  const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf", "worktop"];
+  const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf", "worktop", "drawer16"];
 
   /** Default edge band names follow the language unless the user renamed them. */
   function ebName(e) {
@@ -80,6 +80,7 @@
         kerf: 4,
         trim: 10,
         minOffcut: 150,
+        drawerClearance: 10,
         carcassThickness: 18,
         frontGap: 3,
         edgeWaste: 10,
@@ -91,6 +92,7 @@
         { id: "front", name: t("mat.front"), length: 2800, width: 2070, thickness: 18, grain: true, price: 0 },
         { id: "back", name: t("mat.back"), length: 2800, width: 2070, thickness: 3, grain: false, price: 0 },
         defaultWorktop(),
+        defaultDrawerBoard(),
       ],
       edgebands: defaultEdgebands(),
       cabDefaults: defaultCabRoles(),
@@ -100,13 +102,21 @@
   }
 
   /** Worktop board: assumption 4100 × 600 × 38 mm, the common EU stock size. */
+  /** Blum drawer bottoms/backs need 16 mm board. */
+  const defaultDrawerBoard = () => ({ id: "drawer16", name: t("mat.drawer16"), length: 2800, width: 2070, thickness: 16, grain: false, price: 0 });
   const defaultWorktop = () => ({ id: "worktop", name: t("mat.worktop"), length: 4100, width: 600, thickness: 38, grain: true, price: 0, trim: 0 });
   const defaultEdgebands = () => [
     { id: "eb-white", name: t("eb.white"), thickness: 0.8, price: 0 },
     { id: "eb-decor", name: t("eb.decor"), thickness: 2, price: 0 },
   ];
   const defaultCabRoles = () => ({ materials: { ...Cutlist.ROLE_DEFAULTS }, edges: { ...Cutlist.EDGE_DEFAULTS }, worktop: false });
-  const BOARD_ROLES = ["sideL", "sideR", "body", "shelf", "back", "front", "worktop"];
+  const BOARD_ROLES = ["sideL", "sideR", "body", "shelf", "back", "front", "worktop", "drawer"];
+
+  /** Editable copy of the Blum drawer constants (user corrections kept in settings). */
+  const drawerSystems = () => {
+    if (!state.settings.drawerSystems) state.settings.drawerSystems = structuredClone(Cutlist.DRAWER_SYSTEMS);
+    return state.settings.drawerSystems;
+  };
 
   function demoState() {
     const s = defaultState();
@@ -136,13 +146,15 @@
     if (!st || !Array.isArray(st.cabinets)) return st;
     if (!Array.isArray(st.materials)) st.materials = [];
     if (!st.materials.some((m) => m.id === "worktop")) st.materials.push(defaultWorktop());
+    if (!st.materials.some((m) => m.id === "drawer16")) st.materials.push(defaultDrawerBoard());
+    if (st.settings && st.settings.drawerClearance === undefined) st.settings.drawerClearance = 10;
     // finished worktop edges need no trim
     st.materials.forEach((m) => { if (m.id === "worktop" && (m.trim === undefined || m.trim === "")) m.trim = 0; });
     if (!Array.isArray(st.edgebands) || !st.edgebands.length) st.edgebands = defaultEdgebands();
     if (!st.cabDefaults) st.cabDefaults = defaultCabRoles();
     st.cabinets = st.cabinets.map((c) => {
       const roles = Cutlist.cabinetRoles(c);
-      return { ...Cutlist.CABINET_DEFAULTS[c.type], ...c, heightMode: c.heightMode || "carcass", materials: roles.materials, edges: roles.edges, worktop: Boolean(c.worktop) };
+      return { ...Cutlist.CABINET_DEFAULTS[c.type], ...c, heightMode: c.heightMode || "carcass", materials: roles.materials, edges: roles.edges, worktop: Boolean(c.worktop), drawerSystem: c.drawerSystem || "none" };
     });
     return st;
   }
@@ -187,7 +199,7 @@
   /** Manual parts plus parts generated from every cabinet. */
   function allParts() {
     const fromCabinets = state.cabinets.flatMap((cab) =>
-      Cutlist.cabinetParts(cab, state.settings, state.materials).map((p, i) => ({ ...p, name: partName(p), id: `${cab.id}-${i}`, generated: true })),
+      Cutlist.cabinetParts(cab, partSettings(), state.materials).map((p, i) => ({ ...p, name: partName(p), id: `${cab.id}-${i}`, generated: true })),
     );
     return state.parts.concat(fromCabinets);
   }
@@ -383,7 +395,7 @@
     });
   }
 
-  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "legHeight", "heightMode", "handleType", "handleSpacing"];
+  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "legHeight", "heightMode", "handleType", "handleSpacing", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight"];
 
   /** Reads the cabinet form into a cabinet object (numbers parsed, defaults applied). */
   function readCabinetForm(form, id) {
@@ -406,6 +418,10 @@
       materials: Object.fromEntries(BOARD_ROLES.map((r) => [r, String(f.get("mat_" + r) || Cutlist.ROLE_DEFAULTS[r])])),
       edges: Object.fromEntries(Object.keys(Cutlist.EDGE_DEFAULTS).map((r) => [r, String(f.get("eb_" + r) || Cutlist.EDGE_DEFAULTS[r])])),
       worktop: f.get("worktop") === "on",
+      drawerSystem: ["tandembox", "legrabox", "movento"].includes(f.get("drawerSystem")) ? String(f.get("drawerSystem")) : "none",
+      drawerHeight: String(f.get("drawerHeight") || "M"),
+      drawerNL: num(f.get("drawerNL")),
+      drawerBoxHeight: num(f.get("drawerBoxHeight")),
     };
   }
 
@@ -422,7 +438,7 @@
       </div>`;
     return `
       <div class="role-head">${t("cab.materials")}</div>
-      ${row("sideL")}${row("sideR")}${row("body")}${row("shelf")}${row("back")}${row("front", "role.frontSub")}${row("worktop", "role.worktopSub")}
+      ${row("sideL")}${row("sideR")}${row("body")}${row("shelf")}${row("back")}${row("front", "role.frontSub")}${row("worktop", "role.worktopSub")}${row("drawer", "role.drawerSub")}
       <p class="hint" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn" type="button" data-roles="same">${t("cab.sameAll")}</button>
         <button class="btn" type="button" data-roles="load">${t("cab.loadDefaults")}</button>
@@ -453,6 +469,10 @@
           <label class="field">${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
           <label class="field">${t("cab.handle")}<select name="handleType">${["none", "knob", "bar"].map((k) => opt(k, c.handleType, t("cab.handle." + k))).join("")}</select></label>
           <label class="field">${t("cab.handleSpacing")}<select name="handleSpacing">${Cutlist.HANDLE_SPACINGS.map((v) => opt(v, c.handleSpacing, v + " mm")).join("")}</select></label>
+          <label class="field" data-drawer>${t("dr.system")}<select name="drawerSystem">${opt("none", c.drawerSystem, t("dr.none"))}${["tandembox", "legrabox", "movento"].map((k) => opt(k, c.drawerSystem, Cutlist.DRAWER_SYSTEMS[k].label)).join("")}</select></label>
+          <label class="field" data-drawer data-metal>${t("dr.height")}<select name="drawerHeight"></select></label>
+          <label class="field" data-drawer>${t("dr.nl")}<select name="drawerNL">${opt(0, c.drawerNL || 0, t("dr.auto"))}${Cutlist.NOMINAL_LENGTHS.map((v) => opt(v, c.drawerNL, v + " mm")).join("")}</select></label>
+          <label class="field" data-drawer data-wood>${t("dr.boxHeight")}<input name="drawerBoxHeight" inputmode="decimal" value="${c.drawerBoxHeight || ""}" placeholder="${esc(t("dr.auto"))}"></label>
         </div>
         ${roleRows(c)}
         <p class="warn-box" id="cabHeights" style="margin:12px 0 0;color:var(--text);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.10)"></p>
@@ -485,13 +505,26 @@
       form.worktop.disabled = !floor;
       form.mat_worktop.disabled = !floor || !form.worktop.checked;
       form.eb_worktop.disabled = form.mat_worktop.disabled;
-      const parts = Cutlist.cabinetParts(tmp, state.settings, state.materials);
+      // drawer system fields: only with drawers; height codes depend on the system
+      const sysKey = tmp.drawers > 0 ? tmp.drawerSystem : "none";
+      const sys = drawerSystems()[sysKey];
+      form.querySelectorAll("[data-drawer]").forEach((l) => { l.hidden = !(tmp.drawers > 0) || (l.matches("[data-metal]") && (!sys || sys.kind !== "metal")) || (l.matches("[data-wood]") && (!sys || sys.kind !== "wood")); });
+      if (sys && sys.kind === "metal") {
+        const codes = Object.keys(sys.backH || {});
+        const cur = codes.includes(form.drawerHeight.value) ? form.drawerHeight.value : codes.includes(c.drawerHeight) && !form.drawerHeight.dataset.init ? c.drawerHeight : codes[0];
+        form.drawerHeight.innerHTML = codes.map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${k} · ${t("dr.backH", { h: sys.backH[k] })}${sys.verified[k] ? "" : " ⚠"}</option>`).join("");
+        form.drawerHeight.dataset.init = "1";
+      }
+      form.mat_drawer.disabled = !sys;
+      form.eb_drawer.disabled = !sys || sys.kind !== "wood";
+      const parts = Cutlist.cabinetParts(tmp, partSettings(), state.materials);
       const hw = Cutlist.cabinetHardware(tmp, state.settings);
       $("#cabPreview", form).innerHTML = `
         <div class="table-wrap"><table>
           <thead><tr><th>${t("f.part")}</th><th class="num">L</th><th class="num">W</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th></tr></thead>
           <tbody>${parts.map((p) => `<tr><td>${esc(t("pn." + p.partKey))}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(matName(materialById(p.material)))}</td></tr>`).join("")}</tbody>
         </table></div>
+        ${drawerInfo(tmp)}
         <p class="hint">${hardwareSummary(hw)}</p>`;
     };
     form.type.addEventListener("change", () => {
@@ -526,8 +559,22 @@
     preview();
   }
 
+  const partSettings = () => ({ ...state.settings, drawerSystems: drawerSystems() });
   const thickOf = (id) => num((materialById(id) || {}).thickness, num(state.settings.carcassThickness, 18)) || num(state.settings.carcassThickness, 18);
   const innerWidth = (cab) => num(cab.width) - thickOf(Cutlist.cabinetRoles(cab).materials.sideL) - thickOf(Cutlist.cabinetRoles(cab).materials.sideR);
+
+  /** Drawer box line in the cabinet dialog: system, NL and warnings. */
+  function drawerInfo(cab) {
+    const sys = drawerSystems()[cab.drawerSystem];
+    if (!(cab.drawers > 0) || !sys) return "";
+    const box = Cutlist.drawerBoxParts(cab, innerWidth(cab), { ...state.settings, drawerSystems: drawerSystems() });
+    const warn = [];
+    if (box.warnings.includes("noNL")) warn.push(t("dr.warnNL"));
+    if (box.warnings.includes("noBackHeight")) warn.push(t("dr.warnBack"));
+    const unverified = sys.kind === "metal" ? !sys.verified[cab.drawerHeight] : !sys.verified.recess;
+    const text = box.nl ? t("dr.info", { sys: sys.label, nl: box.nl, d: fmt(cab.depth), c: fmt(state.settings.drawerClearance ?? 10), lw: fmt(innerWidth(cab), 1) }) : "";
+    return `<p class="hint">${esc(text)}${unverified ? ` <b style="color:#fcd34d">⚠ ${esc(t("dr.checkBlum"))}</b>` : ""}</p>${warn.length ? `<p class="warn-box">${warn.map(esc).join("<br>")}</p>` : ""}`;
+  }
 
   /** One-line hardware summary for a cabinet (only non-zero items). */
   function hardwareSummary(hw) {
@@ -1072,7 +1119,7 @@
         <p class="hint" style="margin-top:0">${t("kit.hint", { t: state.settings.carcassThickness, g: state.settings.frontGap })}</p>
       </div>
       ${state.cabinets.length ? `<div class="cards">${state.cabinets.map((c) => {
-        const n = Cutlist.cabinetParts(c, state.settings, state.materials).reduce((s, p) => s + p.qty, 0);
+        const n = Cutlist.cabinetParts(c, partSettings(), state.materials).reduce((s, p) => s + p.qty, 0);
         return `
           <div class="glass-panel cab-card" data-id="${esc(c.id)}">
             ${cabinetSketch(c)}
@@ -1150,11 +1197,13 @@
           <label class="field">${t("set.minOffcut")}<input name="minOffcut" inputmode="decimal" value="${s.minOffcut}"></label>
           <label class="field">${t("set.carcass")}<input name="carcassThickness" inputmode="decimal" value="${s.carcassThickness}"></label>
           <label class="field">${t("set.frontGap")}<input name="frontGap" inputmode="decimal" value="${s.frontGap}"></label>
+          <label class="field">${t("dr.clearance")}<input name="drawerClearance" inputmode="decimal" value="${s.drawerClearance ?? 10}"></label>
           <label class="field">${t("set.edgeWaste")}<input name="edgeWaste" inputmode="decimal" value="${s.edgeWaste}"></label>
           <label class="field">${t("set.currency")}<input name="currency" value="${esc(s.currency)}" maxlength="5"></label>
         </form>
         <p class="hint">${t("set.hint")}</p>
       </div>
+      ${blumTable()}
       <datalist id="thickList">${THICKNESSES.map((v) => `<option value="${v}"></option>`).join("")}</datalist>`;
 
     el.querySelectorAll("tr[data-id]").forEach((tr) => {
@@ -1176,6 +1225,18 @@
       });
     });
     $("[data-add-mat]", el).addEventListener("click", () => boardDialog());
+    el.querySelectorAll("[data-blum]").forEach((inp) => inp.addEventListener("change", () => {
+      const x = drawerSystems()[inp.dataset.blum];
+      const [k, code] = inp.dataset.k.split(".");
+      const v = Math.max(0, num(inp.value));
+      if (code) x.backH[code] = v; else x[k] = v;
+      commit();
+    }));
+    $("[data-blum-reset]", el).addEventListener("click", () => {
+      state.settings.drawerSystems = structuredClone(Cutlist.DRAWER_SYSTEMS);
+      commit();
+      toast(t("dr.resetDone"));
+    });
     el.querySelectorAll("tr[data-eb]").forEach((tr) => {
       const e = state.edgebands.find((x) => x.id === tr.dataset.eb);
       tr.addEventListener("change", (ev) => {
@@ -1206,6 +1267,29 @@
       }
       commit();
     });
+  }
+
+  /** Editable Blum constants with verified / to-check markers. */
+  function blumTable() {
+    const sy = drawerSystems();
+    const cell = (k, f, v, ok) => `<label class="blum-cell${ok ? "" : " unverified"}">${esc(f)}<input data-blum="${k}" data-k="${esc(f)}" inputmode="decimal" value="${v ?? ""}"></label>`;
+    const metal = (k) => {
+      const x = sy[k];
+      return `<div class="blum-sys"><h3>${esc(x.label)}</h3><div class="blum-grid">
+        ${cell(k, "bottomW", x.bottomW, x.verified.bottomW)}${cell(k, "bottomL", x.bottomL, x.verified.bottomL)}${cell(k, "backW", x.backW, x.verified.backW)}
+        ${Object.keys(x.backH).map((code) => cell(k, "backH." + code, x.backH[code], x.verified[code])).join("")}</div>
+        <p class="hint">${t("dr.metalHelp")}</p></div>`;
+    };
+    const w = sy.movento;
+    return `
+      <div class="glass-panel">
+        <div class="material-head"><h2>${t("dr.title")}</h2><button class="btn" type="button" data-blum-reset style="margin-left:auto">${t("dr.reset")}</button></div>
+        <p class="hint" style="margin-top:0">${t("dr.legend")}</p>
+        ${metal("tandembox")}${metal("legrabox")}
+        <div class="blum-sys"><h3>${esc(w.label)}</h3><div class="blum-grid">
+          ${cell("movento", "insideW", w.insideW, w.verified.insideW)}${cell("movento", "sideT", w.sideT, w.verified.sideT)}${cell("movento", "recess", w.recess, w.verified.recess)}${cell("movento", "lengthDeduct", w.lengthDeduct, w.verified.lengthDeduct)}</div>
+          <p class="hint">${t("dr.woodHelp", { nw: w.notchW, nh: w.notchH })}</p></div>
+      </div>`;
   }
 
   /** Add board dialog: preset type, thickness from the list or typed, size, grain, price. */
@@ -1372,6 +1456,19 @@
     el.innerHTML = `<h1 class="print-only">${esc(t("labels.title", { name: state.name }))}</h1><div class="labels">${cards.join("")}</div>`;
   }
 
+  /** Drawer runner pairs grouped by Blum system, height and nominal length. */
+  function runnerGroups(rows) {
+    const groups = {};
+    for (const { c, hw } of rows) {
+      if (!hw.runnerPairs) continue;
+      const sys = drawerSystems()[hw.drawerSystem];
+      const nl = sys ? Cutlist.drawerBoxParts(c, innerWidth(c), partSettings()).nl : null;
+      const note = sys ? `${sys.label}${sys.kind === "metal" ? " " + hw.drawerHeight : ""}${nl ? " · NL " + nl : ""}` : "";
+      groups[note] = (groups[note] || 0) + hw.runnerPairs;
+    }
+    return Object.entries(groups).map(([note, n]) => [t("hw.runners"), n, note]);
+  }
+
   function renderHardware() {
     const el = $("#view-hardware");
     if (!state.cabinets.length) {
@@ -1390,7 +1487,7 @@
       ...Object.entries(barGroups).map(([sp, n]) => [t("hw.handles"), n, t("hw.barNote", { s: sp })]),
       [t("hw.knobs"), sum((h) => (h.handleType === "knob" ? h.handles : 0)), ""],
       [t("hw.holes"), sum((h) => h.handleHoles), "Ø5 mm"],
-      [t("hw.runners"), sum((h) => h.runnerPairs), ""],
+      ...runnerGroups(rows),
       [t("hw.pins"), sum((h) => h.shelfPins), "Ø5 mm"],
     ].filter((r) => r[1] > 0);
     el.innerHTML = `

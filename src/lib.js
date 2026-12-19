@@ -243,11 +243,11 @@
   // -------------------------------------------------------- kitchen cabinets
 
   const CABINET_DEFAULTS = {
-    base: { width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
-    drawer: { width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
-    sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
-    wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
-    tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
+    base: { width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    drawer: { width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
   };
 
   /** Standard bar handle hole spacings (32 mm system multiples, plus 96). */
@@ -276,6 +276,81 @@
   }
 
   /** Hardware for one cabinet: legs, hinges, handles and their drill holes, runners, shelf pins. */
+  // ------------------------------------------------------------ Blum drawers
+
+  /**
+   * Blum drawer systems: deductions in mm from LW (inside cabinet width) and
+   * NL (nominal length). "verified" marks values confirmed from Blum
+   * Blum documents (page references in docs/blum-drawers.md):
+   * LEGRABOX ordering and planning information (cme172774), TANDEMBOX
+   * antaro ordering and planning information (cme108331), MOVENTO 769R
+   * specifications (mov769r).
+   */
+  const DRAWER_SYSTEMS = {
+    tandembox: {
+      kind: "metal", label: "TANDEMBOX antaro",
+      bottomW: 75, bottomL: 24, backW: 87, thickness: 16,
+      backH: { N: 69, M: 84, K: 116, C: 167, D: 199 },
+      verified: { bottomW: true, bottomL: true, backW: true, N: true, M: true, K: true, C: true, D: true },
+    },
+    legrabox: {
+      kind: "metal", label: "LEGRABOX",
+      bottomW: 35, bottomL: 10, backW: 38, thickness: 16,
+      backH: { N: 39, M: 63, K: 101, C: 148, F: 212 },
+      verified: { bottomW: true, bottomL: true, backW: true, N: true, M: true, K: true, C: true, F: true },
+    },
+    movento: {
+      kind: "wood", label: "MOVENTO / TANDEM",
+      insideW: 42, sideT: 16, recess: 13, notchH: 13, notchW: 50, lengthDeduct: 0, thickness: 16,
+      verified: { insideW: true, sideT: true, notchH: true, notchW: true, recess: true, lengthDeduct: true },
+    },
+  };
+
+  /** Common Blum nominal lengths (mm). */
+  const NOMINAL_LENGTHS = [270, 300, 350, 400, 450, 500, 550, 600, 650];
+
+  /** Largest nominal length that fits the inside depth minus a clearance (null if none). */
+  function pickNominalLength(insideDepth, clearance, list) {
+    const fit = (list || NOMINAL_LENGTHS).filter((nl) => nl <= insideDepth - (Number(clearance) || 0));
+    return fit.length ? Math.max(...fit) : null;
+  }
+
+  /**
+   * Wooden parts of the drawer boxes of one cabinet (per drawer, times count).
+   * Metal systems: bottom + back. Wooden (MOVENTO/TANDEM): 2 sides, inner
+   * front + back between the sides, bottom recessed from the lower edge.
+   * Returns { parts: [{name, length, width, qty}], nl, warnings: [] }.
+   */
+  function drawerBoxParts(cab, innerWidth, settings) {
+    const out = { parts: [], nl: null, warnings: [] };
+    const drawers = Number(cab.drawers) || 0;
+    const sys = (settings.drawerSystems || DRAWER_SYSTEMS)[cab.drawerSystem];
+    if (!drawers || !sys) return out;
+    const nl = Number(cab.drawerNL) > 0 ? Number(cab.drawerNL) : pickNominalLength(Number(cab.depth) || 0, settings.drawerClearance ?? 10);
+    out.nl = nl;
+    if (!nl) { out.warnings.push("noNL"); return out; }
+    const LW = innerWidth;
+    if (sys.kind === "metal") {
+      const backH = sys.backH && sys.backH[cab.drawerHeight];
+      out.parts.push({ name: "Drawer bottom", length: LW - sys.bottomW, width: nl - sys.bottomL, qty: drawers });
+      if (backH > 0) out.parts.push({ name: "Drawer back", length: LW - sys.backW, width: backH, qty: drawers });
+      else out.warnings.push("noBackHeight");
+      return out;
+    }
+    // wooden drawer box
+    const { carcass } = cabinetHeights(cab);
+    const gap = Number(settings.frontGap) || 3;
+    const frontH = (carcass - gap * drawers) / drawers;
+    const boxH = Number(cab.drawerBoxHeight) > 0 ? Number(cab.drawerBoxHeight) : Math.max(60, Math.round(frontH - 40));
+    const inside = LW - sys.insideW;
+    const len = nl - (Number(sys.lengthDeduct) || 0);
+    const t = Number(sys.sideT) || 16;
+    out.parts.push({ name: "Drawer side", length: len, width: boxH, qty: 2 * drawers });
+    out.parts.push({ name: "Drawer front/back", length: inside, width: boxH - sys.recess - t, qty: 2 * drawers });
+    out.parts.push({ name: "Drawer bottom", length: inside, width: len - 2 * t, qty: drawers });
+    return out;
+  }
+
   function cabinetHardware(cab, settings) {
     const gap = Number(settings.frontGap) || 3;
     const { carcass, legs } = cabinetHeights(cab);
@@ -296,6 +371,8 @@
       handleSpacing: handleType === "bar" ? Number(cab.handleSpacing) || 128 : 0,
       handleHoles: handles * holesPerHandle,
       runnerPairs: drawers,
+      drawerSystem: drawers && cab.drawerSystem && cab.drawerSystem !== "none" ? cab.drawerSystem : "",
+      drawerHeight: cab.drawerHeight || "",
       shelfPins: 4 * (Number(cab.shelves) || 0),
     };
   }
@@ -304,7 +381,8 @@
   const PART_KEYS = {
     Side: "side", "Left side": "sideL", "Right side": "sideR", Worktop: "worktop", Bottom: "bottom", "Top rail": "topRail", Top: "top",
     "Fixed shelf": "fixedShelf", Shelf: "shelf", Back: "back", Door: "door",
-    "Drawer front": "drawerFront",
+    "Drawer front": "drawerFront", "Drawer bottom": "drawerBottom", "Drawer back": "drawerBack",
+    "Drawer side": "drawerSide", "Drawer front/back": "drawerInner",
   };
 
   const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
@@ -321,11 +399,11 @@
   /** Material roles of a cabinet and their fallback board ids (older projects). */
   const ROLE_DEFAULTS = {
     sideL: "carcass", sideR: "carcass", body: "carcass", shelf: "carcass",
-    back: "back", front: "front", worktop: "worktop",
+    back: "back", front: "front", worktop: "worktop", drawer: "drawer16",
   };
   const EDGE_DEFAULTS = {
     sideL: "eb-white", sideR: "eb-white", body: "eb-white", shelf: "eb-white",
-    front: "eb-decor", worktop: "eb-decor",
+    front: "eb-decor", worktop: "eb-decor", drawer: "eb-white",
   };
   const FLOOR_TYPES = ["base", "drawer", "sink"];
 
@@ -401,6 +479,11 @@
     if (drawers > 0) {
       add("Drawer front", W - gap, (H - gap * drawers) / drawers, drawers, "front", BAND_ALL, true);
     }
+    // drawer boxes (Blum) on the chosen drawer board
+    const box = drawerBoxParts(cab, inner, settings);
+    for (const bp of box.parts) {
+      add(bp.name, bp.length, bp.width, bp.qty, "drawer", bp.name === "Drawer side" || bp.name === "Drawer front/back" ? BAND_FRONT : BAND_NONE, false);
+    }
     // worktop per floor cabinet: cabinet width, 40 mm front overhang, front edge banded
     if (cab.worktop && FLOOR_TYPES.includes(cab.type)) {
       add("Worktop", W, D + 40, 1, "worktop", BAND_FRONT, true);
@@ -414,6 +497,10 @@
     expandParts,
     edgeLength,
     cabinetParts,
+    drawerBoxParts,
+    pickNominalLength,
+    DRAWER_SYSTEMS,
+    NOMINAL_LENGTHS,
     cabinetRoles,
     ROLE_DEFAULTS,
     EDGE_DEFAULTS,
