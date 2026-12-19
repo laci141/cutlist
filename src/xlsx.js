@@ -42,18 +42,53 @@
     return s;
   }
 
+  /*
+   * Soft pastel palette with a "blue light filtered" warm tint:
+   * [header fill, column tint]. Columns cycle through it.
+   */
+  const PALETTE = [
+    ["F6C9A8", "FDF1E7"], // peach
+    ["F3E2A0", "FCF8E5"], // butter
+    ["CFE3B8", "F3F8EC"], // sage
+    ["B9E0D2", "ECF6F2"], // mint
+    ["C4D9E4", "EEF4F7"], // misty blue
+    ["D8C8E8", "F6F1FA"], // lavender
+    ["EFC3CC", "FBEFF2"], // rose
+    ["F2D3B4", "FCF4EC"], // apricot
+    ["DCE6B0", "F8FAEC"], // pistachio
+    ["D6D0E2", "F5F3F8"], // lilac grey
+  ];
+  const TEXT = "3A3530";
+
+  // style ids: 0 default, then per palette entry: header (odd), body (even)
+  const headerStyle = (c) => 1 + 2 * (c % PALETTE.length);
+  const bodyStyle = (c) => 2 + 2 * (c % PALETTE.length);
+
+  function stylesXml() {
+    const fills = PALETTE.flatMap(([h, b]) => [h, b]).map((rgb) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`).join("");
+    const xfs = PALETTE.map((_, i) => `<xf numFmtId="0" fontId="1" fillId="${2 + 2 * i}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="${3 + 2 * i}" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>`).join("");
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF${TEXT}"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF${TEXT}"/><name val="Calibri"/></font></fonts><fills count="${2 + PALETTE.length * 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills}</fills><borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="medium"><color rgb="FFB8AFA6"/></bottom><diagonal/></border><border><left/><right/><top/><bottom style="hair"><color rgb="FFE2DCD5"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${1 + PALETTE.length * 2}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  }
+
+  /** Column width in Excel character units, so text never runs into the next column. */
+  function textWidth(v) {
+    const s = String(v ?? "");
+    return Math.ceil(s.length * 1.15) + 3;
+  }
+
   function sheetXml(rows) {
     const widths = [];
-    rows.forEach((r) => r.forEach((v, c) => { widths[c] = Math.max(widths[c] || 8, Math.min(60, String(v ?? "").length + 2)); }));
+    rows.forEach((r) => r.forEach((v, c) => { widths[c] = Math.max(widths[c] || 8, Math.min(70, textWidth(v))); }));
     const cols = widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
     const body = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => {
       const ref = colName(ci) + (ri + 1);
-      const style = ri === 0 ? ' s="1"' : "";
+      const style = ` s="${ri === 0 ? headerStyle(ci) : bodyStyle(ci)}"`;
       if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}"${style}><v>${v}</v></c>`;
       return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlEsc(v ?? "")}</t></is></c>`;
     }).join("")}</row>`).join("");
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${body}</sheetData></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18" customHeight="1"/>${cols}<sheetData>${body}</sheetData>${rows.length ? `<autoFilter ref="A1:${colName(Math.max(0, widths.length - 1))}${rows.length}"/>` : ""}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   }
 
   function safeSheetName(name, used) {
@@ -76,8 +111,7 @@
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${xmlEsc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
       ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${names.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
-      ["xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+      ["xl/styles.xml", stylesXml()],
     ];
     sheets.forEach((s, i) => out.push([`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows)]));
     return out;
@@ -160,5 +194,5 @@
     });
   }
 
-  return { build, inspect, crc32 };
+  return { build, inspect, crc32, PALETTE };
 });

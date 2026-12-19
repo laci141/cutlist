@@ -508,7 +508,7 @@
   // ------------------------------------------------------------------ export
 
   function slug(s) {
-    return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cutlist";
+    return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cutlist";
   }
 
   function download(name, text, type) {
@@ -539,11 +539,11 @@
   }
 
   function layoutRows(num0) {
-    const rows = [[t("csv.material"), t("csv.sheet"), t("csv.part"), t("csv.copy"), t("csv.x"), t("csv.y"), t("csv.length"), t("csv.width"), t("csv.rotated")]];
+    const rows = [[t("csv.material"), t("csv.sheet"), t("csv.part"), t("csv.copy"), t("csv.ofQty"), t("csv.x"), t("csv.y"), t("csv.length"), t("csv.width"), t("csv.rotated")]];
     for (const g of computePlan().byMaterial) {
       if (!g.result) continue;
       g.result.sheets.forEach((s, i) => {
-        for (const p of s.placed) rows.push([matName(g.material), i + 1, p.name, `${p.copy}/${p.qty}`, num0(p.x), num0(p.y), num0(p.w), num0(p.h), t(p.rotated ? "info.yes" : "info.no")]);
+        for (const p of s.placed) rows.push([matName(g.material), i + 1, p.name, p.copy, p.qty, num0(p.x), num0(p.y), num0(p.w), num0(p.h), t(p.rotated ? "info.yes" : "info.no")]);
       });
     }
     return rows;
