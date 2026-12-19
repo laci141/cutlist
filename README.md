@@ -18,6 +18,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Handles**: none, knob (1 hole) or bar handle (2 holes) with standard hole spacing (64–320 mm).
 - **Hardware list**: legs, hinges (by door height), handles, drill holes, drawer runners, shelf pins: totals and per cabinet.
 - **Save feedback**: a "Saved ✓" badge flashes in the top bar after every change.
+- **Workshop marking**: every piece has a number (sheet-piece, e.g. 2-07) and the colour of its cabinet; a legend under each sheet lists number, cabinet, part, size and copy. Click a piece or tick its row to mark it as cut (progress per sheet and total), filter the plan by cabinet, hover to see all copies, and write who cuts each sheet. Marks and names are saved and exported to Excel.
 - **Reusable offcuts**: offcuts above a minimum size are highlighted, so you can label and keep them.
 - **Edge banding**: totals per board and per part, with an extra trimming allowance and an optional price.
 - **Cost estimate**: price per sheet + edging price.
