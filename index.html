@@ -26,35 +26,35 @@
   </svg>
 
   <div class="app" id="app">
-    <aside class="sidebar glass-panel" id="sidebar" aria-label="Main navigation">
+    <aside class="sidebar glass-panel" id="sidebar" aria-label="Main navigation" data-i18n-aria="nav.aria">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">C</div>
         <div class="brand-text">
           <div class="brand-name">cutlist</div>
-          <div class="brand-sub">panel cut optimizer</div>
+          <div class="brand-sub" data-i18n="brand.sub">panel cut optimizer</div>
         </div>
         <button class="icon-btn collapse-btn" id="collapseBtn" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar ( [ )">
           <svg><use href="#i-chevron"/></svg>
         </button>
       </div>
       <nav id="nav">
-        <button class="nav-btn" type="button" data-view="plan" title="Cutting plan"><svg><use href="#i-plan"/></svg><span class="nav-label">Cutting plan</span><span class="nav-badge" id="badge-plan"></span></button>
-        <button class="nav-btn" type="button" data-view="parts" title="Parts"><svg><use href="#i-parts"/></svg><span class="nav-label">Parts</span><span class="nav-badge" id="badge-parts"></span></button>
-        <button class="nav-btn" type="button" data-view="kitchen" title="Kitchen cabinets"><svg><use href="#i-kitchen"/></svg><span class="nav-label">Kitchen cabinets</span><span class="nav-badge" id="badge-kitchen"></span></button>
-        <button class="nav-btn" type="button" data-view="materials" title="Materials &amp; settings"><svg><use href="#i-material"/></svg><span class="nav-label">Materials &amp; settings</span></button>
-        <button class="nav-btn" type="button" data-view="edging" title="Edge banding"><svg><use href="#i-edge"/></svg><span class="nav-label">Edge banding</span><span class="nav-badge" id="badge-edging"></span></button>
-        <button class="nav-btn" type="button" data-view="projects" title="Projects"><svg><use href="#i-folder"/></svg><span class="nav-label">Projects</span></button>
+        <button class="nav-btn" type="button" data-view="plan" title="Cutting plan" data-i18n-title="nav.plan"><svg><use href="#i-plan"/></svg><span class="nav-label" data-i18n="nav.plan">Cutting plan</span><span class="nav-badge" id="badge-plan"></span></button>
+        <button class="nav-btn" type="button" data-view="parts" title="Parts" data-i18n-title="nav.parts"><svg><use href="#i-parts"/></svg><span class="nav-label" data-i18n="nav.parts">Parts</span><span class="nav-badge" id="badge-parts"></span></button>
+        <button class="nav-btn" type="button" data-view="kitchen" title="Kitchen cabinets" data-i18n-title="nav.kitchen"><svg><use href="#i-kitchen"/></svg><span class="nav-label" data-i18n="nav.kitchen">Kitchen cabinets</span><span class="nav-badge" id="badge-kitchen"></span></button>
+        <button class="nav-btn" type="button" data-view="materials" title="Materials &amp; settings" data-i18n-title="nav.materials"><svg><use href="#i-material"/></svg><span class="nav-label" data-i18n="nav.materials">Materials &amp; settings</span></button>
+        <button class="nav-btn" type="button" data-view="edging" title="Edge banding" data-i18n-title="nav.edging"><svg><use href="#i-edge"/></svg><span class="nav-label" data-i18n="nav.edging">Edge banding</span><span class="nav-badge" id="badge-edging"></span></button>
+        <button class="nav-btn" type="button" data-view="projects" title="Projects" data-i18n-title="nav.projects"><svg><use href="#i-folder"/></svg><span class="nav-label" data-i18n="nav.projects">Projects</span></button>
       </nav>
       <div class="sidebar-foot">
         <div id="saveState">Autosaved in this browser</div>
-        <div>Press <kbd>?</kbd> for help</div>
+        <div data-i18n="foot.help">Press ? for help</div>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
 
     <main>
       <header class="topbar glass-panel">
-        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" data-i18n-aria="top.menu" aria-controls="sidebar" aria-expanded="false">
           <svg><use href="#i-menu"/></svg>
         </button>
         <div>
@@ -62,10 +62,16 @@
           <div class="project-name" id="projectName"></div>
         </div>
         <div class="topbar-actions">
-          <button class="btn" type="button" data-action="add-part" title="Add part (N)"><svg><use href="#i-plus"/></svg><span class="btn-label">Part</span></button>
-          <button class="btn" type="button" data-action="add-cabinet" title="Add cabinet (K)"><svg><use href="#i-kitchen"/></svg><span class="btn-label">Cabinet</span></button>
-          <button class="btn" type="button" data-action="export" title="Export &amp; print"><svg><use href="#i-export"/></svg><span class="btn-label">Export</span></button>
-          <button class="icon-btn" type="button" data-action="help" aria-label="Help" title="Help (?)"><svg><use href="#i-help"/></svg></button>
+          <button class="btn" type="button" data-action="add-part" title="Add part (N)" data-i18n-title="top.addPartTitle"><svg><use href="#i-plus"/></svg><span class="btn-label" data-i18n="top.part">Part</span></button>
+          <button class="btn" type="button" data-action="add-cabinet" title="Add cabinet (K)" data-i18n-title="top.addCabinetTitle"><svg><use href="#i-kitchen"/></svg><span class="btn-label" data-i18n="top.cabinet">Cabinet</span></button>
+          <button class="btn" type="button" data-action="export" title="Export &amp; print" data-i18n-title="top.exportTitle"><svg><use href="#i-export"/></svg><span class="btn-label" data-i18n="top.export">Export</span></button>
+          <button class="icon-btn" type="button" data-action="help" aria-label="Help" data-i18n-aria="top.help" title="Help (?)"><svg><use href="#i-help"/></svg></button>
+          <div class="lang-switch" role="group" aria-label="Language" data-i18n-aria="lang.label">
+            <button type="button" data-lang="hu" aria-pressed="false" lang="hu">HU</button>
+            <button type="button" data-lang="en" aria-pressed="false" lang="en">EN</button>
+            <button type="button" data-lang="ro" aria-pressed="false" lang="ro">RO</button>
+            <button type="button" data-lang="de" aria-pressed="false" lang="de">DE</button>
+          </div>
         </div>
       </header>
 
@@ -81,6 +87,7 @@
 
   <div class="toast glass-panel" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="src/i18n.js"></script>
   <script src="src/lib.js"></script>
   <script src="src/app.js"></script>
 </body>

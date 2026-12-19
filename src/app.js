@@ -5,23 +5,39 @@
   const STORE_CURRENT = "cutlist.current.v1";
   const STORE_PROJECTS = "cutlist.projects.v1";
   const STORE_SIDEBAR = "cutlist.sidebar.v1";
+  const STORE_LANG = "cutlist.lang.v1";
 
-  const VIEW_TITLES = {
-    plan: "Cutting plan",
-    parts: "Parts",
-    kitchen: "Kitchen cabinets",
-    materials: "Materials & settings",
-    edging: "Edge banding",
-    projects: "Projects",
-  };
+  const t = I18n.t;
+  const VIEWS = ["plan", "parts", "kitchen", "materials", "edging", "projects"];
+  const viewTitle = (v) => t("nav." + v);
+  const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
+  const cabType = (k) => t("cab.type." + k);
+  const DEFAULT_MATS = ["carcass", "front", "back", "plywood"];
 
-  const CAB_TYPES = {
-    base: "Base unit (doors)",
-    drawer: "Drawer base",
-    sink: "Sink base",
-    wall: "Wall unit",
-    tall: "Tall unit",
-  };
+  /** Shows default board names in the current language unless the user renamed them. */
+  function matName(m) {
+    if (!m) return "";
+    for (const id of DEFAULT_MATS) {
+      const key = "mat." + id;
+      if (I18n.LANGS.some((l) => I18n.STRINGS[l][key] === m.name)) return t(key);
+    }
+    return m.name;
+  }
+
+  /** Generated part names: "<cabinet> · <translated part>". */
+  function partName(p) {
+    if (!p.partKey) return p.name;
+    const label = p.name.split(" · ")[0];
+    return `${label} · ${t("pn." + p.partKey)}`;
+  }
+
+  /** Built-in project names (untitled, demo) follow the language; user names stay as typed. */
+  function projectLabel(n) {
+    for (const key of ["proj.untitled", "proj.demoName"]) {
+      if (I18n.LANGS.some((l) => I18n.STRINGS[l][key] === n)) return t(key);
+    }
+    return n;
+  }
 
   const uid = () => Math.random().toString(36).slice(2, 10);
   const $ = (sel, el = document) => el.querySelector(sel);
@@ -30,11 +46,11 @@
     const n = Number(String(v).replace(",", "."));
     return Number.isFinite(n) ? n : d;
   };
-  const fmt = (n, digits = 0) => Number(n).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  const fmt = (n, digits = 0) => Number(n).toLocaleString(I18n.locale(), { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
   function defaultState() {
     return {
-      name: "Untitled project",
+      name: t("proj.untitled"),
       settings: {
         kerf: 4,
         trim: 10,
@@ -46,9 +62,9 @@
         currency: "Ft",
       },
       materials: [
-        { id: "carcass", name: "18 mm white melamine chipboard", length: 2800, width: 2070, thickness: 18, grain: false, price: 0 },
-        { id: "front", name: "18 mm wood-décor chipboard (fronts)", length: 2800, width: 2070, thickness: 18, grain: true, price: 0 },
-        { id: "back", name: "3 mm HDF (backs)", length: 2800, width: 2070, thickness: 3, grain: false, price: 0 },
+        { id: "carcass", name: t("mat.carcass"), length: 2800, width: 2070, thickness: 18, grain: false, price: 0 },
+        { id: "front", name: t("mat.front"), length: 2800, width: 2070, thickness: 18, grain: true, price: 0 },
+        { id: "back", name: t("mat.back"), length: 2800, width: 2070, thickness: 3, grain: false, price: 0 },
       ],
       parts: [],
       cabinets: [],
@@ -57,19 +73,19 @@
 
   function demoState() {
     const s = defaultState();
-    s.name = "Demo kitchen (6 units)";
+    s.name = t("proj.demoName");
     const D = Cutlist.CABINET_DEFAULTS;
     s.cabinets = [
-      { name: "Sink 80", type: "sink" },
-      { name: "Drawers 60", type: "drawer" },
-      { name: "Base 40", type: "base", width: 400 },
-      { name: "Wall 80", type: "wall", width: 800, doors: 2 },
-      { name: "Wall 60", type: "wall" },
-      { name: "Tall 60", type: "tall" },
-    ].map((c) => ({ id: uid(), ...D[c.type], ...c }));
+      { type: "sink", size: 80 },
+      { type: "drawer", size: 60 },
+      { type: "base", width: 400, size: 40 },
+      { type: "wall", width: 800, doors: 2, size: 80 },
+      { type: "wall", size: 60 },
+      { type: "tall", size: 60 },
+    ].map(({ size, ...c }) => ({ id: uid(), ...D[c.type], ...c, name: `${t("cab.short." + c.type)} ${size}` }));
     s.parts = [
-      { id: uid(), name: "Plinth", length: 2400, width: 150, qty: 1, material: "carcass", grain: true, edges: { L1: true, L2: false, W1: false, W2: false } },
-      { id: uid(), name: "End panel", length: 870, width: 600, qty: 1, material: "front", grain: true, edges: { L1: true, L2: true, W1: true, W2: false } },
+      { id: uid(), name: t("pn.plinth"), length: 2400, width: 150, qty: 1, material: "carcass", grain: true, edges: { L1: true, L2: false, W1: false, W2: false } },
+      { id: uid(), name: t("pn.endPanel"), length: 870, width: 600, qty: 1, material: "front", grain: true, edges: { L1: true, L2: true, W1: true, W2: false } },
     ];
     return s;
   }
@@ -78,7 +94,7 @@
 
   let state = load(STORE_CURRENT) || defaultState();
   let view = (location.hash || "#plan").slice(1);
-  if (!VIEW_TITLES[view]) view = "plan";
+  if (!VIEWS.includes(view)) view = "plan";
   let planCache = { key: "", result: null };
 
   function load(key) {
@@ -93,9 +109,9 @@
   function save() {
     try {
       localStorage.setItem(STORE_CURRENT, JSON.stringify(state));
-      $("#saveState").textContent = "Autosaved " + new Date().toLocaleTimeString();
+      $("#saveState").textContent = t("foot.autosavedAt", { time: new Date().toLocaleTimeString(I18n.locale()) });
     } catch {
-      $("#saveState").textContent = "Autosave failed (storage full or blocked)";
+      $("#saveState").textContent = t("foot.saveFailed");
     }
   }
 
@@ -107,7 +123,7 @@
   /** Manual parts plus parts generated from every cabinet. */
   function allParts() {
     const fromCabinets = state.cabinets.flatMap((cab) =>
-      Cutlist.cabinetParts(cab, state.settings).map((p, i) => ({ ...p, id: `${cab.id}-${i}`, generated: true })),
+      Cutlist.cabinetParts(cab, state.settings).map((p, i) => ({ ...p, name: partName(p), id: `${cab.id}-${i}`, generated: true })),
     );
     return state.parts.concat(fromCabinets);
   }
@@ -143,7 +159,8 @@
     app.classList.toggle("collapsed", collapsed);
     const btn = $("#collapseBtn");
     btn.setAttribute("aria-expanded", String(!collapsed));
-    btn.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+    btn.setAttribute("aria-label", t(collapsed ? "side.expand" : "side.collapse"));
+    btn.title = t(collapsed ? "side.expand" : "side.collapse") + " ( [ )";
     try { localStorage.setItem(STORE_SIDEBAR, collapsed ? "1" : "0"); } catch { /* ignore */ }
   }
 
@@ -157,7 +174,7 @@
   }
 
   function go(next) {
-    if (!VIEW_TITLES[next]) return;
+    if (!VIEWS.includes(next)) return;
     view = next;
     if (location.hash !== "#" + next) history.replaceState(null, "", "#" + next);
     setDrawer(false);
@@ -172,7 +189,7 @@
    * Opens a modal that drops down from the top.
    * body: HTML string; onSubmit(form) returns false to keep it open.
    */
-  function openModal({ title, body, submitLabel = "Save", onSubmit, extraButtons = "", wide = false }) {
+  function openModal({ title, body, submitLabel = t("btn.save"), onSubmit, extraButtons = "", wide = false }) {
     const lastFocus = document.activeElement;
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
@@ -180,12 +197,12 @@
     backdrop.innerHTML = `
       <form class="modal glass-panel" role="dialog" aria-modal="true" aria-labelledby="${titleId}" ${wide ? 'style="width:min(900px,100%)"' : ""} novalidate>
         <header><h2 id="${titleId}">${esc(title)}</h2>
-          <button class="icon-btn" type="button" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
+          <button class="icon-btn" type="button" data-close aria-label="${esc(t("btn.close"))}"><svg><use href="#i-close"/></svg></button>
         </header>
         <div class="modal-body">${body}</div>
         <footer>
           ${extraButtons}
-          <button class="btn" type="button" data-close>${onSubmit ? "Cancel" : "Close"}</button>
+          <button class="btn" type="button" data-close>${esc(t(onSubmit ? "btn.cancel" : "btn.close"))}</button>
           ${onSubmit ? `<button class="btn primary" type="submit">${esc(submitLabel)}</button>` : ""}
         </footer>
       </form>`;
@@ -231,7 +248,7 @@
   }
 
   const materialOptions = (selected) =>
-    state.materials.map((m) => `<option value="${esc(m.id)}" ${m.id === selected ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+    state.materials.map((m) => `<option value="${esc(m.id)}" ${m.id === selected ? "selected" : ""}>${esc(matName(m))}</option>`).join("");
 
   const edgeChecks = (edges = {}) => ["L1", "L2", "W1", "W2"].map((k) => `
     <label style="display:inline-flex;gap:6px;align-items:center;margin-right:12px">
@@ -244,26 +261,26 @@
     const isNew = !part;
     const p = part || { name: "", length: 600, width: 400, qty: 1, material: "carcass", grain: false, edges: {} };
     openModal({
-      title: isNew ? "Add part" : "Edit part",
-      submitLabel: isNew ? "Add part" : "Save",
+      title: t(isNew ? "part.addTitle" : "part.editTitle"),
+      submitLabel: t(isNew ? "btn.addPart" : "btn.save"),
       body: `
         <div class="grid cols-2">
-          <label class="field" style="grid-column:1/-1">Name<input name="name" value="${esc(p.name)}" placeholder="e.g. Shelf" required></label>
-          <label class="field">Length (mm, along grain)<input name="length" inputmode="decimal" value="${p.length}"></label>
-          <label class="field">Width (mm)<input name="width" inputmode="decimal" value="${p.width}"></label>
-          <label class="field">Quantity<input name="qty" type="number" min="1" step="1" value="${p.qty}"></label>
-          <label class="field">Material<select name="material">${materialOptions(p.material)}</select></label>
+          <label class="field" style="grid-column:1/-1">${t("f.name")}<input name="name" value="${esc(p.name)}" placeholder="${esc(t("part.placeholder"))}" required></label>
+          <label class="field">${t("f.lengthMm")}<input name="length" inputmode="decimal" value="${p.length}"></label>
+          <label class="field">${t("f.widthMm")}<input name="width" inputmode="decimal" value="${p.width}"></label>
+          <label class="field">${t("f.quantity")}<input name="qty" type="number" min="1" step="1" value="${p.qty}"></label>
+          <label class="field">${t("f.material")}<select name="material">${materialOptions(p.material)}</select></label>
         </div>
-        <p class="hint">Edge banding: L1/L2 are the two long edges, W1/W2 the two short edges.</p>
+        <p class="hint">${t("part.edgeHint")}</p>
         <div>${edgeChecks(p.edges)}</div>
         <label style="display:flex;gap:8px;align-items:center;margin-top:12px">
-          <input type="checkbox" name="grain" ${p.grain ? "checked" : ""}> Lock grain (never rotate on grained boards)
+          <input type="checkbox" name="grain" ${p.grain ? "checked" : ""}> ${t("part.grainLock")}
         </label>`,
       onSubmit(form) {
         const f = new FormData(form);
         const next = {
           id: p.id || uid(),
-          name: String(f.get("name")).trim() || "Part",
+          name: String(f.get("name")).trim() || t("part.defaultName"),
           length: num(f.get("length")),
           width: num(f.get("width")),
           qty: Math.max(1, Math.round(num(f.get("qty"), 1))),
@@ -272,13 +289,13 @@
           edges: { L1: f.get("edge_L1") === "on", L2: f.get("edge_L2") === "on", W1: f.get("edge_W1") === "on", W2: f.get("edge_W2") === "on" },
         };
         if (next.length <= 0 || next.width <= 0) {
-          toast("Length and width must be greater than 0.");
+          toast(t("part.sizeError"));
           return false;
         }
         if (isNew) state.parts.push(next);
         else state.parts = state.parts.map((x) => (x.id === next.id ? next : x));
         commit();
-        toast(isNew ? `Added “${next.name}”` : `Saved “${next.name}”`);
+        toast(t(isNew ? "part.added" : "part.saved", { name: next.name }));
       },
     });
   }
@@ -287,26 +304,26 @@
     const isNew = !cab;
     const c = cab || { id: uid(), name: "", type: "base", ...Cutlist.CABINET_DEFAULTS.base };
     const { form } = openModal({
-      title: isNew ? "Add kitchen cabinet" : "Edit cabinet",
-      submitLabel: isNew ? "Add cabinet" : "Save",
+      title: t(isNew ? "cab.addTitle" : "cab.editTitle"),
+      submitLabel: t(isNew ? "btn.addCabinet" : "btn.save"),
       body: `
         <div class="grid cols-2">
-          <label class="field">Name<input name="name" value="${esc(c.name)}" placeholder="e.g. Sink 80"></label>
-          <label class="field">Type<select name="type">${Object.entries(CAB_TYPES).map(([k, v]) => `<option value="${k}" ${k === c.type ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-          <label class="field">Width (mm)<input name="width" inputmode="decimal" value="${c.width}"></label>
-          <label class="field">Carcass height (mm)<input name="height" inputmode="decimal" value="${c.height}"></label>
-          <label class="field">Depth (mm)<input name="depth" inputmode="decimal" value="${c.depth}"></label>
-          <label class="field">Loose shelves<input name="shelves" type="number" min="0" step="1" value="${c.shelves}"></label>
-          <label class="field">Doors<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
-          <label class="field">Drawers<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
+          <label class="field">${t("f.name")}<input name="name" value="${esc(c.name)}" placeholder="${esc(t("cab.placeholder"))}"></label>
+          <label class="field">${t("f.type")}<select name="type">${CAB_KEYS.map((k) => `<option value="${k}" ${k === c.type ? "selected" : ""}>${esc(cabType(k))}</option>`).join("")}</select></label>
+          <label class="field">${t("f.cabWidth")}<input name="width" inputmode="decimal" value="${c.width}"></label>
+          <label class="field">${t("f.cabHeight")}<input name="height" inputmode="decimal" value="${c.height}"></label>
+          <label class="field">${t("f.cabDepth")}<input name="depth" inputmode="decimal" value="${c.depth}"></label>
+          <label class="field">${t("f.shelves")}<input name="shelves" type="number" min="0" step="1" value="${c.shelves}"></label>
+          <label class="field">${t("f.doors")}<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
+          <label class="field">${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
         </div>
-        <p class="hint">Typical EU sizes: base 720 × 560 mm on 150 mm legs, wall 720 × 320 mm, widths in 100 mm steps (300–1000). Changing the type fills in its defaults.</p>
+        <p class="hint">${t("cab.hint")}</p>
         <div id="cabPreview" style="margin-top:12px"></div>`,
       onSubmit(form) {
         const f = new FormData(form);
         const next = {
           id: c.id,
-          name: String(f.get("name")).trim() || `${CAB_TYPES[f.get("type")].split(" ")[0]} ${num(f.get("width")) / 10}`,
+          name: String(f.get("name")).trim() || `${t("cab.short." + f.get("type"))} ${num(f.get("width")) / 10}`,
           type: String(f.get("type")),
           width: num(f.get("width")),
           height: num(f.get("height")),
@@ -317,13 +334,13 @@
         };
         const t = num(state.settings.carcassThickness, 18);
         if (next.width <= 2 * t || next.height <= 2 * t || next.depth <= 40) {
-          toast("Cabinet is too small for the board thickness.");
+          toast(t("cab.tooSmall"));
           return false;
         }
         if (isNew) state.cabinets.push(next);
         else state.cabinets = state.cabinets.map((x) => (x.id === next.id ? next : x));
         commit();
-        toast(isNew ? `Added cabinet “${next.name}”` : `Saved “${next.name}”`);
+        toast(t(isNew ? "cab.added" : "cab.saved", { name: next.name }));
       },
     });
 
@@ -333,8 +350,8 @@
       const parts = Cutlist.cabinetParts(tmp, state.settings);
       $("#cabPreview", form).innerHTML = `
         <div class="table-wrap"><table>
-          <thead><tr><th>Part</th><th class="num">L</th><th class="num">W</th><th class="num">Qty</th><th>Material</th></tr></thead>
-          <tbody>${parts.map((p) => `<tr><td>${esc(p.name.split(" · ").slice(1).join(" · "))}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(materialById(p.material).name)}</td></tr>`).join("")}</tbody>
+          <thead><tr><th>${t("f.part")}</th><th class="num">L</th><th class="num">W</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th></tr></thead>
+          <tbody>${parts.map((p) => `<tr><td>${esc(t("pn." + p.partKey))}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(matName(materialById(p.material)))}</td></tr>`).join("")}</tbody>
         </table></div>`;
     };
     form.type.addEventListener("change", () => {
@@ -349,20 +366,20 @@
   function partInfoDialog(partId, copy, sheetNo, materialName) {
     const p = allParts().find((x) => x.id === partId);
     if (!p) return;
-    const edges = ["L1", "L2", "W1", "W2"].filter((k) => p.edges && p.edges[k]).join(", ") || "none";
+    const edges = ["L1", "L2", "W1", "W2"].filter((k) => p.edges && p.edges[k]).join(", ") || t("info.none");
     openModal({
       title: p.name,
       body: `
         <div class="grid cols-2">
-          <div><div class="stat-label">Size</div><div class="stat-value" style="font-size:20px">${fmt(p.length, 1)} × ${fmt(p.width, 1)} mm</div></div>
-          <div><div class="stat-label">Copy</div><div class="stat-value" style="font-size:20px">${copy} / ${p.qty}</div></div>
-          <div><div class="stat-label">Material</div><div>${esc(materialName)}</div></div>
-          <div><div class="stat-label">Sheet</div><div>#${sheetNo}</div></div>
-          <div><div class="stat-label">Edge banding</div><div>${edges}</div></div>
-          <div><div class="stat-label">Grain lock</div><div>${p.grain ? "yes" : "no"}</div></div>
+          <div><div class="stat-label">${t("info.size")}</div><div class="stat-value" style="font-size:20px">${fmt(p.length, 1)} × ${fmt(p.width, 1)} mm</div></div>
+          <div><div class="stat-label">${t("info.copy")}</div><div class="stat-value" style="font-size:20px">${copy} / ${p.qty}</div></div>
+          <div><div class="stat-label">${t("f.material")}</div><div>${esc(materialName)}</div></div>
+          <div><div class="stat-label">${t("info.sheet")}</div><div>#${sheetNo}</div></div>
+          <div><div class="stat-label">${t("info.edgeBanding")}</div><div>${edges}</div></div>
+          <div><div class="stat-label">${t("info.grainLock")}</div><div>${t(p.grain ? "info.yes" : "info.no")}</div></div>
         </div>
-        ${p.generated ? '<p class="hint">Generated from a kitchen cabinet: edit the cabinet to change it.</p>' : ""}`,
-      extraButtons: p.generated ? "" : '<button class="btn" type="button" data-edit>Edit part</button>',
+        ${p.generated ? `<p class="hint">${t("info.generated")}</p>` : ""}`,
+      extraButtons: p.generated ? "" : `<button class="btn" type="button" data-edit>${t("btn.editPart")}</button>`,
     }).backdrop.querySelector("[data-edit]")?.addEventListener("click", (e) => {
       e.target.closest(".modal-backdrop").querySelector("[data-close]").click();
       partDialog(state.parts.find((x) => x.id === partId));
@@ -371,17 +388,17 @@
 
   function exportDialog() {
     const { backdrop } = openModal({
-      title: "Export & print",
+      title: t("exp.title"),
       body: `
         <div class="grid cols-2">
-          <button class="btn" type="button" data-x="csv-parts">Cut list (CSV)</button>
-          <button class="btn" type="button" data-x="csv-layout">Sheet layout (CSV)</button>
-          <button class="btn" type="button" data-x="print-plan">Print cutting plan</button>
-          <button class="btn" type="button" data-x="print-labels">Print part labels</button>
-          <button class="btn" type="button" data-x="json">Save project file (JSON)</button>
-          <button class="btn" type="button" data-x="import">Open project file…</button>
+          <button class="btn" type="button" data-x="csv-parts">${t("exp.csvParts")}</button>
+          <button class="btn" type="button" data-x="csv-layout">${t("exp.csvLayout")}</button>
+          <button class="btn" type="button" data-x="print-plan">${t("exp.printPlan")}</button>
+          <button class="btn" type="button" data-x="print-labels">${t("exp.printLabels")}</button>
+          <button class="btn" type="button" data-x="json">${t("exp.json")}</button>
+          <button class="btn" type="button" data-x="import">${t("exp.import")}</button>
         </div>
-        <p class="hint">CSV uses a semicolon separator and a UTF-8 BOM, so Excel opens it correctly with European number formats.</p>
+        <p class="hint">${t("exp.hint")}</p>
         <input type="file" accept="application/json,.json" hidden data-file>`,
     });
     backdrop.addEventListener("click", (e) => {
@@ -400,38 +417,31 @@
       if (!file) return;
       try {
         const data = JSON.parse(await file.text());
-        if (!Array.isArray(data.parts) || !Array.isArray(data.materials)) throw new Error("not a cutlist file");
+        if (!Array.isArray(data.parts) || !Array.isArray(data.materials)) throw new Error(t("exp.notCutlist"));
         state = { ...defaultState(), ...data };
         commit();
-        toast(`Opened “${state.name}”`);
+        toast(t("exp.opened", { name: state.name }));
         backdrop.querySelector("[data-close]").click();
       } catch (err) {
-        toast("Could not open file: " + err.message);
+        toast(t("exp.openFailed", { error: err.message }));
       }
     });
   }
 
   function helpDialog() {
     openModal({
-      title: "How cutlist works",
+      title: t("help.title"),
       wide: true,
       body: `
         <ol style="margin:0;padding-left:20px;display:grid;gap:6px">
-          <li><b>Materials &amp; settings:</b> set your board size (default 2800 × 2070 mm), saw kerf and edge trim.</li>
-          <li><b>Kitchen cabinets:</b> add units; all carcass, back and front parts are generated for you.</li>
-          <li><b>Parts:</b> add any extra pieces (plinth, end panels, shelves). Length always runs along the grain.</li>
-          <li><b>Cutting plan:</b> the optimizer tries 32 strategies and keeps the layout with the fewest sheets and the biggest reusable offcut.</li>
-          <li><b>Export:</b> print the plan and part labels for the workshop, or send the CSV to a panel-cutting service.</li>
+          ${["s1", "s2", "s3", "s4", "s5"].map((k) => `<li>${t("help." + k)}</li>`).join("")}
         </ol>
-        <h3 style="margin:18px 0 6px;font-size:15px">Assumptions (check before cutting)</h3>
+        <h3 style="margin:18px 0 6px;font-size:15px">${t("help.assumptions")}</h3>
         <ul style="margin:0;padding-left:20px;display:grid;gap:4px" class="muted">
-          <li>Frameless (European) carcasses: sides full height, bottom/top between the sides, base units have two 100 mm top rails.</li>
-          <li>Back panel is applied to the rear (W − 4 × H − 4 mm). If you use a groove, adjust the size by hand.</li>
-          <li>Full-overlay fronts with a uniform gap (default 3 mm). Drawer boxes are not generated.</li>
-          <li>All cuts are guillotine cuts (edge to edge), so they work on a panel saw or track saw.</li>
+          ${["a1", "a2", "a3", "a4"].map((k) => `<li>${t("help." + k)}</li>`).join("")}
         </ul>
-        <h3 style="margin:18px 0 6px;font-size:15px">Keyboard</h3>
-        <p class="muted" style="margin:0"><kbd>N</kbd> new part · <kbd>K</kbd> new cabinet · <kbd>[</kbd> toggle sidebar · <kbd>1</kbd>–<kbd>6</kbd> switch view · <kbd>Esc</kbd> close window</p>`,
+        <h3 style="margin:18px 0 6px;font-size:15px">${t("help.keyboard")}</h3>
+        <p class="muted" style="margin:0">${t("help.keys")}</p>`,
     });
   }
 
@@ -449,7 +459,7 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    toast("Downloaded " + name);
+    toast(t("exp.downloaded", { name }));
   }
 
   const csvCell = (v) => {
@@ -460,20 +470,20 @@
   const toCsv = (rows) => "\uFEFF" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n");
 
   function downloadCsvParts() {
-    const rows = [["Part", "Material", "Length (mm)", "Width (mm)", "Qty", "Grain lock", "L1", "L2", "W1", "W2"]];
+    const rows = [[t("csv.part"), t("csv.material"), t("csv.length"), t("csv.width"), t("csv.qty"), t("csv.grain"), "L1", "L2", "W1", "W2"]];
     for (const p of allParts()) {
       const e = p.edges || {};
-      rows.push([p.name, materialById(p.material).name, csvNum(p.length), csvNum(p.width), p.qty, p.grain ? "yes" : "no", e.L1 ? 1 : 0, e.L2 ? 1 : 0, e.W1 ? 1 : 0, e.W2 ? 1 : 0]);
+      rows.push([p.name, matName(materialById(p.material)), csvNum(p.length), csvNum(p.width), p.qty, t(p.grain ? "info.yes" : "info.no"), e.L1 ? 1 : 0, e.L2 ? 1 : 0, e.W1 ? 1 : 0, e.W2 ? 1 : 0]);
     }
     download(`${slug(state.name)}-cutlist.csv`, toCsv(rows), "text/csv");
   }
 
   function downloadCsvLayout() {
-    const rows = [["Material", "Sheet", "Part", "Copy", "X (mm)", "Y (mm)", "Length (mm)", "Width (mm)", "Rotated"]];
+    const rows = [[t("csv.material"), t("csv.sheet"), t("csv.part"), t("csv.copy"), t("csv.x"), t("csv.y"), t("csv.length"), t("csv.width"), t("csv.rotated")]];
     for (const g of computePlan().byMaterial) {
       if (!g.result) continue;
       g.result.sheets.forEach((s, i) => {
-        for (const p of s.placed) rows.push([g.material.name, i + 1, p.name, `${p.copy}/${p.qty}`, csvNum(p.x), csvNum(p.y), csvNum(p.w), csvNum(p.h), p.rotated ? "yes" : "no"]);
+        for (const p of s.placed) rows.push([matName(g.material), i + 1, p.name, `${p.copy}/${p.qty}`, csvNum(p.x), csvNum(p.y), csvNum(p.w), csvNum(p.h), t(p.rotated ? "info.yes" : "info.no")]);
       });
     }
     download(`${slug(state.name)}-layout.csv`, toCsv(rows), "text/csv");
@@ -504,7 +514,7 @@
     const Wd = material.width;
     const stroke = Math.max(L, Wd) / 400;
     const offcuts = sheet.offcuts.map((r) => `
-      <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#hatch)" stroke="rgba(34,197,94,.55)" stroke-width="${stroke}" stroke-dasharray="${stroke * 4}"><title>Offcut ${fmt(r.w)} × ${fmt(r.h)} mm</title></rect>`).join("");
+      <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#hatch)" stroke="rgba(34,197,94,.55)" stroke-width="${stroke}" stroke-dasharray="${stroke * 4}"><title>${esc(t("plan.offcutTitle", { w: fmt(r.w), h: fmt(r.h) }))}</title></rect>`).join("");
     const parts = sheet.placed.map((p) => {
       const fs = Math.max(18, Math.min(p.w / 9, p.h / 3.2, 64));
       const showText = p.w > fs * 4 && p.h > fs * 1.6;
@@ -515,11 +525,11 @@
           <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="hsla(${hue(p.partId)},70%,58%,.55)" stroke="rgba(255,255,255,.85)" stroke-width="${stroke}"/>
           ${showText ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 - (showDims ? fs * 0.35 : -fs * 0.35)}" font-size="${fs}" text-anchor="middle" fill="#fff" font-weight="600">${esc(name)}</text>` : ""}
           ${showDims ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 + fs * 0.95}" font-size="${fs * 0.85}" text-anchor="middle" fill="rgba(255,255,255,.85)">${fmt(p.w)} × ${fmt(p.h)}${p.rotated ? " ↻" : ""}</text>` : ""}
-          <title>${esc(p.name)} (${p.copy}/${p.qty}) ${fmt(p.w)} × ${fmt(p.h)} mm${p.rotated ? ", rotated" : ""}</title>
+          <title>${esc(p.name)} (${p.copy}/${p.qty}) ${fmt(p.w)} × ${fmt(p.h)} mm${p.rotated ? ", " + t("plan.rotated") : ""}</title>
         </g>`;
     }).join("");
     return `
-      <svg class="sheet-svg" viewBox="0 0 ${L} ${Wd}" role="img" aria-label="Sheet ${index + 1} layout">
+      <svg class="sheet-svg" viewBox="0 0 ${L} ${Wd}" role="img" aria-label="${esc(t("plan.sheetAria", { i: index + 1 }))}">
         <defs><pattern id="hatch" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="40" height="40" fill="rgba(34,197,94,.08)"/><line x1="0" y1="0" x2="0" y2="40" stroke="rgba(34,197,94,.35)" stroke-width="8"/></pattern></defs>
         <rect width="${L}" height="${Wd}" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" stroke-width="${stroke}"/>
         ${material.grain ? `<path d="M${L * 0.02} ${Wd * 0.04}h${L * 0.08}m-${L * 0.015} -${Wd * 0.012}l${L * 0.015} ${Wd * 0.012}l-${L * 0.015} ${Wd * 0.012}" stroke="rgba(255,255,255,.5)" stroke-width="${stroke * 1.5}" fill="none"/>` : ""}
@@ -534,12 +544,12 @@
     if (!groups.length) {
       el.innerHTML = `
         <div class="glass-panel empty">
-          <h2>No parts yet</h2>
-          <p>Add kitchen cabinets or single parts, and the cutting plan appears here.</p>
+          <h2>${t("plan.emptyTitle")}</h2>
+          <p>${t("plan.emptyText")}</p>
           <p style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-            <button class="btn primary" type="button" data-action="add-cabinet">Add cabinet</button>
-            <button class="btn" type="button" data-action="add-part">Add part</button>
-            <button class="btn" type="button" data-action="demo">Load demo kitchen</button>
+            <button class="btn primary" type="button" data-action="add-cabinet">${t("btn.addCabinet")}</button>
+            <button class="btn" type="button" data-action="add-part">${t("btn.addPart")}</button>
+            <button class="btn" type="button" data-action="demo">${t("btn.loadDemo")}</button>
           </p>
         </div>`;
       return;
@@ -556,35 +566,35 @@
     const offcutCount = groups.reduce((s, g) => s + g.result.sheets.reduce((a, sh) => a + sh.offcuts.length, 0), 0);
 
     el.innerHTML = `
-      <div class="print-only"><h1>${esc(state.name)}: cutting plan</h1><p>Kerf ${state.settings.kerf} mm · trim ${state.settings.trim} mm · ${new Date().toLocaleDateString()}</p></div>
-      ${unplaced.length ? `<div class="warn-box">⚠ ${unplaced.length} piece(s) do not fit on their sheet: ${unplaced.map((u) => esc(u.name)).join(", ")}. Check sizes or use a bigger board.</div>` : ""}
+      <div class="print-only"><h1>${esc(t("plan.printTitle", { name: state.name }))}</h1><p>${t("plan.printMeta", { kerf: state.settings.kerf, trim: state.settings.trim, date: new Date().toLocaleDateString(I18n.locale()) })}</p></div>
+      ${unplaced.length ? `<div class="warn-box">${t("plan.unplaced", { n: unplaced.length, names: unplaced.map((u) => esc(u.name)).join(", ") })}</div>` : ""}
       <div class="stats">
-        <div class="glass-panel stat"><div class="stat-label">Sheets</div><div class="stat-value">${sheets}</div><div class="stat-sub">${groups.length} material(s)</div></div>
-        <div class="glass-panel stat"><div class="stat-label">Yield</div><div class="stat-value">${fmt((used / total) * 100, 1)}%</div><div class="stat-sub">waste ${fmt((total - used) / 1e6, 2)} m²</div></div>
-        <div class="glass-panel stat"><div class="stat-label">Pieces</div><div class="stat-value">${pieces}</div><div class="stat-sub">${offcutCount} reusable offcut(s)</div></div>
-        <div class="glass-panel stat"><div class="stat-label">Edge banding</div><div class="stat-value">${fmt(edges.meters, 1)} m</div><div class="stat-sub">incl. ${fmt(state.settings.edgeWaste)}% extra</div></div>
-        <div class="glass-panel stat"><div class="stat-label">Est. cost</div><div class="stat-value">${cost > 0 ? fmt(cost) + " " + cur : "–"}</div><div class="stat-sub">${cost > 0 ? "boards + edging" : "set prices in Materials"}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("plan.sheets")}</div><div class="stat-value">${sheets}</div><div class="stat-sub">${t("plan.materials", { n: groups.length })}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("plan.yield")}</div><div class="stat-value">${fmt((used / total) * 100, 1)}%</div><div class="stat-sub">${t("plan.waste", { m2: fmt((total - used) / 1e6, 2) })}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("plan.pieces")}</div><div class="stat-value">${pieces}</div><div class="stat-sub">${t("plan.offcuts", { n: offcutCount })}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("plan.edge")}</div><div class="stat-value">${fmt(edges.meters, 1)} m</div><div class="stat-sub">${t("plan.edgeExtra", { p: fmt(state.settings.edgeWaste) })}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("plan.cost")}</div><div class="stat-value">${cost > 0 ? fmt(cost) + " " + cur : "–"}</div><div class="stat-sub">${t(cost > 0 ? "plan.costSub" : "plan.costHint")}</div></div>
       </div>
       ${groups.map((g) => `
         <div class="glass-panel">
           <div class="material-head">
-            <h2>${esc(g.material.name)}</h2>
-            <span class="muted">${g.material.length} × ${g.material.width} mm · ${g.result.sheetCount} sheet(s) · yield ${fmt(g.result.utilization * 100, 1)}%${g.material.grain ? " · grain →" : ""}</span>
+            <h2>${esc(matName(g.material))}</h2>
+            <span class="muted">${t("plan.matMeta", { l: g.material.length, w: g.material.width, n: g.result.sheetCount, y: fmt(g.result.utilization * 100, 1) })}${g.material.grain ? " · " + t("plan.grain") : ""}</span>
           </div>
           <div class="sheets">
             ${g.result.sheets.map((s, i) => `
               <div class="sheet-card">
-                <header><span>Sheet ${i + 1} / ${g.result.sheetCount}</span><span>${s.placed.length} pcs · ${fmt(s.utilization * 100, 1)}%</span></header>
+                <header><span>${t("plan.sheetOf", { i: i + 1, n: g.result.sheetCount })}</span><span>${t("plan.sheetMeta", { n: s.placed.length, y: fmt(s.utilization * 100, 1) })}</span></header>
                 ${sheetSvg(g.material, s, i)}
               </div>`).join("")}
           </div>
         </div>`).join("")}
-      <p class="hint no-print">Click a piece for details. Hatched green areas are offcuts of at least ${state.settings.minOffcut} mm on the short side: label and keep them.</p>`;
+      <p class="hint no-print">${t("plan.clickHint", { min: state.settings.minOffcut })}</p>`;
 
     el.querySelectorAll(".part").forEach((g) => {
       const openInfo = () => {
         const mat = groups.find((x) => x.parts.some((p) => p.id === g.dataset.part));
-        partInfoDialog(g.dataset.part, g.dataset.copy, g.dataset.sheet, mat ? mat.material.name : "");
+        partInfoDialog(g.dataset.part, g.dataset.copy, g.dataset.sheet, mat ? matName(mat.material) : "");
       };
       g.addEventListener("click", openInfo);
       g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInfo(); } });
@@ -602,31 +612,31 @@
     const generated = allParts().filter((p) => p.generated);
     el.innerHTML = `
       <div class="glass-panel">
-        <div class="material-head"><h2>Your parts</h2><span class="muted">${state.parts.length} row(s) · edits save automatically</span>
-          <button class="btn primary" type="button" data-action="add-part" style="margin-left:auto"><svg><use href="#i-plus"/></svg>Add part</button></div>
+        <div class="material-head"><h2>${t("parts.yours")}</h2><span class="muted">${t("parts.rows", { n: state.parts.length })}</span>
+          <button class="btn primary" type="button" data-action="add-part" style="margin-left:auto"><svg><use href="#i-plus"/></svg>${t("btn.addPart")}</button></div>
         ${state.parts.length ? `
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th class="num">Length</th><th class="num">Width</th><th class="num">Qty</th><th>Material</th><th>Grain</th><th>Edges</th><th></th></tr></thead>
+          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th><th>${t("f.grain")}</th><th>${t("f.edges")}</th><th></th></tr></thead>
           <tbody>${state.parts.map((p) => `
             <tr data-id="${esc(p.id)}">
-              <td><input class="name" data-f="name" value="${esc(p.name)}" aria-label="Name"></td>
-              <td><input data-f="length" inputmode="decimal" value="${p.length}" aria-label="Length"></td>
-              <td><input data-f="width" inputmode="decimal" value="${p.width}" aria-label="Width"></td>
-              <td><input data-f="qty" type="number" min="1" value="${p.qty}" aria-label="Quantity" style="min-width:60px"></td>
-              <td><select data-f="material" aria-label="Material">${materialOptions(p.material)}</select></td>
-              <td><input type="checkbox" data-f="grain" ${p.grain ? "checked" : ""} aria-label="Grain lock"></td>
+              <td><input class="name" data-f="name" value="${esc(p.name)}" aria-label="${esc(t("f.name"))}"></td>
+              <td><input data-f="length" inputmode="decimal" value="${p.length}" aria-label="${esc(t("f.length"))}"></td>
+              <td><input data-f="width" inputmode="decimal" value="${p.width}" aria-label="${esc(t("f.width"))}"></td>
+              <td><input data-f="qty" type="number" min="1" value="${p.qty}" aria-label="${esc(t("f.quantity"))}" style="min-width:60px"></td>
+              <td><select data-f="material" aria-label="${esc(t("f.material"))}">${materialOptions(p.material)}</select></td>
+              <td><input type="checkbox" data-f="grain" ${p.grain ? "checked" : ""} aria-label="${esc(t("info.grainLock"))}"></td>
               <td>${edgeChipButtons(p, true)}</td>
-              <td><button class="icon-btn" type="button" data-del aria-label="Delete ${esc(p.name)}"><svg><use href="#i-close"/></svg></button></td>
+              <td><button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: p.name }))}"><svg><use href="#i-close"/></svg></button></td>
             </tr>`).join("")}</tbody>
-        </table></div>` : '<p class="empty">No manual parts. Use “Add part” for shelves, plinths, end panels…</p>'}
+        </table></div>` : `<p class="empty">${t("parts.empty")}</p>`}
       </div>
       <div class="glass-panel">
-        <div class="material-head"><h2>Generated from cabinets</h2><span class="muted">${generated.length} row(s) · edit them in Kitchen cabinets</span></div>
+        <div class="material-head"><h2>${t("parts.generated")}</h2><span class="muted">${t("parts.generatedRows", { n: generated.length })}</span></div>
         ${generated.length ? `
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th class="num">Length</th><th class="num">Width</th><th class="num">Qty</th><th>Material</th><th>Edges</th></tr></thead>
-          <tbody>${generated.map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(materialById(p.material).name)}</td><td>${edgeChipButtons(p, false)}</td></tr>`).join("")}</tbody>
-        </table></div>` : '<p class="empty">No cabinets yet.</p>'}
+          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th><th>${t("f.edges")}</th></tr></thead>
+          <tbody>${generated.map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(matName(materialById(p.material)))}</td><td>${edgeChipButtons(p, false)}</td></tr>`).join("")}</tbody>
+        </table></div>` : `<p class="empty">${t("parts.noCabinets")}</p>`}
       </div>`;
 
     el.querySelectorAll("tr[data-id]").forEach((tr) => {
@@ -648,7 +658,7 @@
         } else if (e.target.closest("[data-del]")) {
           state.parts = state.parts.filter((p) => p.id !== part.id);
           commit();
-          toast(`Deleted “${part.name}”`);
+          toast(t("part.deleted", { name: part.name }));
         }
       });
     });
@@ -677,13 +687,13 @@
     const wallLength = state.cabinets.filter((c) => c.type === "wall").reduce((s, c) => s + num(c.width), 0);
     el.innerHTML = `
       <div class="glass-panel">
-        <div class="material-head"><h2>Cabinets</h2>
-          <span class="muted">${state.cabinets.length} unit(s) · floor run ${fmt(runLength)} mm · wall run ${fmt(wallLength)} mm</span>
+        <div class="material-head"><h2>${t("kit.title")}</h2>
+          <span class="muted">${t("kit.meta", { n: state.cabinets.length, floor: fmt(runLength), wall: fmt(wallLength) })}</span>
           <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-            ${state.cabinets.length ? "" : '<button class="btn" type="button" data-action="demo">Load demo kitchen</button>'}
-            <button class="btn primary" type="button" data-action="add-cabinet"><svg><use href="#i-plus"/></svg>Add cabinet</button>
+            ${state.cabinets.length ? "" : `<button class="btn" type="button" data-action="demo">${t("btn.loadDemo")}</button>`}
+            <button class="btn primary" type="button" data-action="add-cabinet"><svg><use href="#i-plus"/></svg>${t("btn.addCabinet")}</button>
           </span></div>
-        <p class="hint" style="margin-top:0">Board ${state.settings.carcassThickness} mm · front gap ${state.settings.frontGap} mm. Worktop length needed ≈ floor run + overhangs (usually +20 mm per open end).</p>
+        <p class="hint" style="margin-top:0">${t("kit.hint", { t: state.settings.carcassThickness, g: state.settings.frontGap })}</p>
       </div>
       ${state.cabinets.length ? `<div class="cards">${state.cabinets.map((c) => {
         const n = Cutlist.cabinetParts(c, state.settings).reduce((s, p) => s + p.qty, 0);
@@ -691,28 +701,28 @@
           <div class="glass-panel cab-card" data-id="${esc(c.id)}">
             ${cabinetSketch(c)}
             <h3>${esc(c.name)}</h3>
-            <div class="muted" style="font-size:13px">${CAB_TYPES[c.type]} · ${c.width} × ${c.height} × ${c.depth} mm</div>
-            <div class="muted" style="font-size:13px">${n} pieces · ${c.shelves} shelf · ${c.doors} door · ${c.drawers} drawer</div>
+            <div class="muted" style="font-size:13px">${esc(cabType(c.type))} · ${c.width} × ${c.height} × ${c.depth} mm</div>
+            <div class="muted" style="font-size:13px">${t("kit.pieces", { n, s: c.shelves, d: c.doors, dr: c.drawers })}</div>
             <div class="actions">
-              <button class="btn" type="button" data-edit>Edit</button>
-              <button class="btn" type="button" data-dup>Duplicate</button>
-              <button class="icon-btn" type="button" data-del aria-label="Delete ${esc(c.name)}"><svg><use href="#i-close"/></svg></button>
+              <button class="btn" type="button" data-edit>${t("btn.edit")}</button>
+              <button class="btn" type="button" data-dup>${t("btn.duplicate")}</button>
+              <button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: c.name }))}"><svg><use href="#i-close"/></svg></button>
             </div>
           </div>`;
-      }).join("")}</div>` : '<div class="glass-panel empty">No cabinets yet. Start with “Add cabinet” or load the demo kitchen.</div>'}`;
+      }).join("")}</div>` : `<div class="glass-panel empty">${t("kit.empty")}</div>`}`;
 
     el.querySelectorAll(".cab-card").forEach((card) => {
       const cab = state.cabinets.find((c) => c.id === card.dataset.id);
       card.addEventListener("click", (e) => {
         if (e.target.closest("[data-edit]")) cabinetDialog(cab);
         else if (e.target.closest("[data-dup]")) {
-          state.cabinets.splice(state.cabinets.indexOf(cab) + 1, 0, { ...cab, id: uid(), name: cab.name + " copy" });
+          state.cabinets.splice(state.cabinets.indexOf(cab) + 1, 0, { ...cab, id: uid(), name: cab.name + " " + t("cab.copySuffix") });
           commit();
-          toast(`Duplicated “${cab.name}”`);
+          toast(t("cab.duplicated", { name: cab.name }));
         } else if (e.target.closest("[data-del]")) {
           state.cabinets = state.cabinets.filter((c) => c.id !== cab.id);
           commit();
-          toast(`Deleted “${cab.name}”`);
+          toast(t("cab.deleted", { name: cab.name }));
         }
       });
     });
@@ -723,36 +733,36 @@
     const s = state.settings;
     el.innerHTML = `
       <div class="glass-panel">
-        <div class="material-head"><h2>Boards</h2><span class="muted">Length runs along the grain</span>
-          <button class="btn" type="button" data-add-mat style="margin-left:auto"><svg><use href="#i-plus"/></svg>Add board</button></div>
+        <div class="material-head"><h2>${t("mat.boards")}</h2><span class="muted">${t("mat.grainHint")}</span>
+          <button class="btn" type="button" data-add-mat style="margin-left:auto"><svg><use href="#i-plus"/></svg>${t("btn.addBoard")}</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Name</th><th class="num">Length</th><th class="num">Width</th><th class="num">Thick.</th><th>Grain</th><th class="num">Price / sheet</th><th></th></tr></thead>
+          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.thickness")}</th><th>${t("f.grain")}</th><th class="num">${t("f.pricePerSheet")}</th><th></th></tr></thead>
           <tbody>${state.materials.map((m) => `
             <tr data-id="${esc(m.id)}">
-              <td><input class="name" data-f="name" value="${esc(m.name)}" aria-label="Name"></td>
-              <td><input data-f="length" inputmode="decimal" value="${m.length}" aria-label="Length"></td>
-              <td><input data-f="width" inputmode="decimal" value="${m.width}" aria-label="Width"></td>
-              <td><input data-f="thickness" inputmode="decimal" value="${m.thickness}" aria-label="Thickness" style="min-width:56px"></td>
-              <td><input type="checkbox" data-f="grain" ${m.grain ? "checked" : ""} aria-label="Has grain"></td>
-              <td><input data-f="price" inputmode="decimal" value="${m.price}" aria-label="Price per sheet"></td>
-              <td>${["carcass", "front", "back"].includes(m.id) ? "" : `<button class="icon-btn" type="button" data-del aria-label="Delete ${esc(m.name)}"><svg><use href="#i-close"/></svg></button>`}</td>
+              <td><input class="name" data-f="name" value="${esc(matName(m))}" aria-label="${esc(t("f.name"))}"></td>
+              <td><input data-f="length" inputmode="decimal" value="${m.length}" aria-label="${esc(t("f.length"))}"></td>
+              <td><input data-f="width" inputmode="decimal" value="${m.width}" aria-label="${esc(t("f.width"))}"></td>
+              <td><input data-f="thickness" inputmode="decimal" value="${m.thickness}" aria-label="${esc(t("f.thickness"))}" style="min-width:56px"></td>
+              <td><input type="checkbox" data-f="grain" ${m.grain ? "checked" : ""} aria-label="${esc(t("f.grain"))}"></td>
+              <td><input data-f="price" inputmode="decimal" value="${m.price}" aria-label="${esc(t("f.pricePerSheet"))}"></td>
+              <td>${["carcass", "front", "back"].includes(m.id) ? "" : `<button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: matName(m) }))}"><svg><use href="#i-close"/></svg></button>`}</td>
             </tr>`).join("")}</tbody>
         </table></div>
-        <p class="hint">Common EU chipboard: 2800 × 2070 mm. Plywood is often 2500 × 1250 mm. Cabinets use “carcass”, “front” and “back”.</p>
+        <p class="hint">${t("mat.hint")}</p>
       </div>
       <div class="glass-panel">
-        <h2>Cutting &amp; cabinet settings</h2>
+        <h2>${t("set.title")}</h2>
         <form class="grid cols-4" id="settingsForm">
-          <label class="field">Saw kerf (mm)<input name="kerf" inputmode="decimal" value="${s.kerf}"></label>
-          <label class="field">Edge trim per side (mm)<input name="trim" inputmode="decimal" value="${s.trim}"></label>
-          <label class="field">Min. offcut short side (mm)<input name="minOffcut" inputmode="decimal" value="${s.minOffcut}"></label>
-          <label class="field">Carcass board (mm)<input name="carcassThickness" inputmode="decimal" value="${s.carcassThickness}"></label>
-          <label class="field">Front gap (mm)<input name="frontGap" inputmode="decimal" value="${s.frontGap}"></label>
-          <label class="field">Edge banding extra (%)<input name="edgeWaste" inputmode="decimal" value="${s.edgeWaste}"></label>
-          <label class="field">Edge banding price / m<input name="edgePrice" inputmode="decimal" value="${s.edgePrice}"></label>
-          <label class="field">Currency<input name="currency" value="${esc(s.currency)}" maxlength="5"></label>
+          <label class="field">${t("set.kerf")}<input name="kerf" inputmode="decimal" value="${s.kerf}"></label>
+          <label class="field">${t("set.trim")}<input name="trim" inputmode="decimal" value="${s.trim}"></label>
+          <label class="field">${t("set.minOffcut")}<input name="minOffcut" inputmode="decimal" value="${s.minOffcut}"></label>
+          <label class="field">${t("set.carcass")}<input name="carcassThickness" inputmode="decimal" value="${s.carcassThickness}"></label>
+          <label class="field">${t("set.frontGap")}<input name="frontGap" inputmode="decimal" value="${s.frontGap}"></label>
+          <label class="field">${t("set.edgeWaste")}<input name="edgeWaste" inputmode="decimal" value="${s.edgeWaste}"></label>
+          <label class="field">${t("set.edgePrice")}<input name="edgePrice" inputmode="decimal" value="${s.edgePrice}"></label>
+          <label class="field">${t("set.currency")}<input name="currency" value="${esc(s.currency)}" maxlength="5"></label>
         </form>
-        <p class="hint">Panel saws usually cut 3.2–4.4 mm. Factory board edges are often chipped: 10 mm trim per side is a safe default.</p>
+        <p class="hint">${t("set.hint")}</p>
       </div>`;
 
     el.querySelectorAll("tr[data-id]").forEach((tr) => {
@@ -771,7 +781,7 @@
       });
     });
     $("[data-add-mat]", el).addEventListener("click", () => {
-      state.materials.push({ id: uid(), name: "18 mm birch plywood", length: 2500, width: 1250, thickness: 18, grain: true, price: 0 });
+      state.materials.push({ id: uid(), name: t("mat.plywood"), length: 2500, width: 1250, thickness: 18, grain: true, price: 0 });
       commit();
     });
     $("#settingsForm", el).addEventListener("change", (e) => {
@@ -791,20 +801,20 @@
     }).filter((x) => x.mm > 0);
     el.innerHTML = `
       <div class="stats">
-        <div class="glass-panel stat"><div class="stat-label">Net length</div><div class="stat-value">${fmt(totals.rawMeters, 2)} m</div></div>
-        <div class="glass-panel stat"><div class="stat-label">To buy</div><div class="stat-value">${fmt(totals.meters, 1)} m</div><div class="stat-sub">+${fmt(state.settings.edgeWaste)}% for trimming</div></div>
-        <div class="glass-panel stat"><div class="stat-label">Cost</div><div class="stat-value">${num(state.settings.edgePrice) > 0 ? fmt(totals.meters * num(state.settings.edgePrice)) + " " + esc(state.settings.currency) : "–"}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("edge.net")}</div><div class="stat-value">${fmt(totals.rawMeters, 2)} m</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("edge.buy")}</div><div class="stat-value">${fmt(totals.meters, 1)} m</div><div class="stat-sub">${t("edge.trimExtra", { p: fmt(state.settings.edgeWaste) })}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("edge.cost")}</div><div class="stat-value">${num(state.settings.edgePrice) > 0 ? fmt(totals.meters * num(state.settings.edgePrice)) + " " + esc(state.settings.currency) : "–"}</div></div>
       </div>
       <div class="glass-panel">
-        <h2>By board</h2>
-        ${byMat.length ? `<div class="table-wrap"><table><thead><tr><th>Board</th><th class="num">Net (m)</th><th class="num">To buy (m)</th></tr></thead>
-          <tbody>${byMat.map((x) => `<tr><td>${esc(x.m.name)}</td><td class="num">${fmt(x.rawMeters, 2)}</td><td class="num">${fmt(x.meters, 1)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="empty">No banded edges yet.</p>'}
+        <h2>${t("edge.byBoard")}</h2>
+        ${byMat.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.board")}</th><th class="num">${t("edge.netM")}</th><th class="num">${t("edge.buyM")}</th></tr></thead>
+          <tbody>${byMat.map((x) => `<tr><td>${esc(matName(x.m))}</td><td class="num">${fmt(x.rawMeters, 2)}</td><td class="num">${fmt(x.meters, 1)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("edge.none")}</p>`}
       </div>
       <div class="glass-panel">
-        <h2>By part</h2>
-        ${parts.length ? `<div class="table-wrap"><table><thead><tr><th>Part</th><th>Edges</th><th class="num">Qty</th><th class="num">Total (mm)</th></tr></thead>
-          <tbody>${parts.map((p) => `<tr><td>${esc(p.name)}</td><td>${edgeChipButtons(p, false)}</td><td class="num">${p.qty}</td><td class="num">${fmt(Cutlist.edgeLength(p))}</td></tr>`).join("")}</tbody></table></div>` : '<p class="empty">Mark edges on the Parts page.</p>'}
-        <p class="hint">Rule of thumb: 0.4–0.8 mm PVC/ABS on carcass edges, 1–2 mm on fronts and door edges that get knocked.</p>
+        <h2>${t("edge.byPart")}</h2>
+        ${parts.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.part")}</th><th>${t("f.edges")}</th><th class="num">${t("f.qty")}</th><th class="num">${t("f.total")}</th></tr></thead>
+          <tbody>${parts.map((p) => `<tr><td>${esc(p.name)}</td><td>${edgeChipButtons(p, false)}</td><td class="num">${p.qty}</td><td class="num">${fmt(Cutlist.edgeLength(p))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("edge.markHint")}</p>`}
+        <p class="hint">${t("edge.thumb")}</p>
       </div>`;
   }
 
@@ -814,41 +824,41 @@
     const names = Object.keys(projects).sort();
     el.innerHTML = `
       <div class="glass-panel">
-        <h2>Current project</h2>
+        <h2>${t("proj.current")}</h2>
         <form class="grid cols-2" id="projForm">
-          <label class="field">Project name<input name="name" value="${esc(state.name)}"></label>
+          <label class="field">${t("f.projectName")}<input name="name" value="${esc(state.name)}"></label>
           <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
-            <button class="btn primary" type="submit">Save to browser</button>
-            <button class="btn" type="button" data-new>New project</button>
-            <button class="btn" type="button" data-action="demo">Load demo</button>
+            <button class="btn primary" type="submit">${t("btn.saveBrowser")}</button>
+            <button class="btn" type="button" data-new>${t("btn.newProject")}</button>
+            <button class="btn" type="button" data-action="demo">${t("btn.loadDemoShort")}</button>
           </div>
         </form>
-        <p class="hint">Projects are stored only in this browser (localStorage). Use Export → project file to back up or move to another device.</p>
+        <p class="hint">${t("proj.hint")}</p>
       </div>
       <div class="glass-panel">
-        <h2>Saved projects</h2>
-        ${names.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Cabinets</th><th class="num">Parts</th><th></th></tr></thead>
+        <h2>${t("proj.saved")}</h2>
+        ${names.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.name")}</th><th class="num">${t("f.cabinets")}</th><th class="num">${t("f.partsCount")}</th><th></th></tr></thead>
           <tbody>${names.map((n) => `<tr data-name="${esc(n)}"><td>${esc(n)}</td><td class="num">${projects[n].cabinets.length}</td><td class="num">${projects[n].parts.length}</td>
-            <td style="display:flex;gap:6px;justify-content:flex-end"><button class="btn" type="button" data-open>Open</button><button class="btn danger" type="button" data-del>Delete</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="empty">Nothing saved yet.</p>'}
+            <td style="display:flex;gap:6px;justify-content:flex-end"><button class="btn" type="button" data-open>${t("btn.open")}</button><button class="btn danger" type="button" data-del>${t("btn.delete")}</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("proj.nothing")}</p>`}
       </div>`;
 
     $("#projForm", el).addEventListener("submit", (e) => {
       e.preventDefault();
-      state.name = new FormData(e.target).get("name").trim() || "Untitled project";
+      state.name = new FormData(e.target).get("name").trim() || t("proj.untitled");
       projects[state.name] = state;
       localStorage.setItem(STORE_PROJECTS, JSON.stringify(projects));
       commit();
-      toast(`Saved “${state.name}”`);
+      toast(t("proj.savedToast", { name: state.name }));
     });
     $("[data-new]", el).addEventListener("click", () => {
       openModal({
-        title: "Start a new project?",
-        body: "<p>The current project stays in “Saved projects” only if you saved it. Unsaved changes will be replaced.</p>",
-        submitLabel: "Start new",
+        title: t("proj.newTitle"),
+        body: `<p>${t("proj.newBody")}</p>`,
+        submitLabel: t("btn.startNew"),
         onSubmit() {
           state = defaultState();
           commit();
-          toast("New project");
+          toast(t("proj.newToast"));
         },
       });
     });
@@ -857,18 +867,18 @@
       tr.querySelector("[data-open]").addEventListener("click", () => {
         state = { ...defaultState(), ...structuredClone(projects[n]) };
         commit();
-        toast(`Opened “${n}”`);
+        toast(t("exp.opened", { name: n }));
       });
       tr.querySelector("[data-del]").addEventListener("click", () => {
         openModal({
-          title: `Delete “${n}”?`,
-          body: "<p>This removes the saved copy from this browser. It cannot be undone.</p>",
-          submitLabel: "Delete",
+          title: t("proj.deleteTitle", { name: n }),
+          body: `<p>${t("proj.deleteBody")}</p>`,
+          submitLabel: t("btn.delete"),
           onSubmit() {
             delete projects[n];
             localStorage.setItem(STORE_PROJECTS, JSON.stringify(projects));
             render();
-            toast(`Deleted “${n}”`);
+            toast(t("part.deleted", { name: n }));
           },
         });
       });
@@ -885,11 +895,11 @@
         for (const p of s.placed) {
           const part = plan.parts.find((x) => x.id === p.partId) || {};
           const edges = ["L1", "L2", "W1", "W2"].filter((k) => part.edges && part.edges[k]).join(" ") || "–";
-          cards.push(`<div class="label-card"><strong>${esc(p.name)}</strong>${fmt(part.length, 1)} × ${fmt(part.width, 1)} mm · ${p.copy}/${p.qty}<br>${esc(g.material.name)} · sheet ${i + 1}<br>Edges: ${edges}</div>`);
+          cards.push(`<div class="label-card"><strong>${esc(p.name)}</strong>${fmt(part.length, 1)} × ${fmt(part.width, 1)} mm · ${p.copy}/${p.qty}<br>${esc(matName(g.material))} · ${t("labels.sheet", { i: i + 1 })}<br>${t("labels.edges")}: ${edges}</div>`);
         }
       });
     }
-    el.innerHTML = `<h1 class="print-only">${esc(state.name)}: part labels</h1><div class="labels">${cards.join("")}</div>`;
+    el.innerHTML = `<h1 class="print-only">${esc(t("labels.title", { name: state.name }))}</h1><div class="labels">${cards.join("")}</div>`;
   }
 
   function render() {
@@ -898,13 +908,13 @@
       if (b.dataset.view === view) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     });
-    $("#viewTitle").textContent = VIEW_TITLES[view];
-    $("#projectName").textContent = state.name;
-    document.title = `${VIEW_TITLES[view]} · ${state.name} · cutlist`;
+    $("#viewTitle").textContent = viewTitle(view);
+    $("#projectName").textContent = projectLabel(state.name);
+    document.title = `${viewTitle(view)} · ${$("#projectName").textContent} · cutlist`;
 
     const plan = computePlan();
     const sheets = plan.byMaterial.reduce((s, g) => s + (g.result ? g.result.sheetCount : 0), 0);
-    $("#badge-plan").textContent = sheets ? `${sheets} sh` : "";
+    $("#badge-plan").textContent = sheets ? t("plan.badgeSheets", { n: sheets }) : "";
     $("#badge-parts").textContent = plan.parts.length || "";
     $("#badge-kitchen").textContent = state.cabinets.length || "";
     const em = edgeTotals(plan.parts).meters;
@@ -926,9 +936,9 @@
     else if (a === "export") exportDialog();
     else if (a === "help") helpDialog();
     else if (a === "demo") {
-      const load = () => { state = demoState(); commit(); toast("Demo kitchen loaded"); };
+      const load = () => { state = demoState(); commit(); toast(t("demo.loaded")); };
       if (state.parts.length || state.cabinets.length) {
-        openModal({ title: "Replace current project?", body: "<p>The demo kitchen replaces what is on screen now.</p>", submitLabel: "Load demo", onSubmit: load });
+        openModal({ title: t("demo.replaceTitle"), body: `<p>${t("demo.replaceBody")}</p>`, submitLabel: t("btn.loadDemoShort"), onSubmit: load });
       } else load();
     }
   });
@@ -946,7 +956,7 @@
     }
     if (modalStack.length || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
-    const views = Object.keys(VIEW_TITLES);
+    const views = VIEWS;
     if (e.key === "n" || e.key === "N") { e.preventDefault(); partDialog(); }
     else if (e.key === "k" || e.key === "K") { e.preventDefault(); cabinetDialog(); }
     else if (e.key === "?") helpDialog();
@@ -954,6 +964,29 @@
     else if (/^[1-6]$/.test(e.key)) go(views[Number(e.key) - 1]);
   });
 
+  /** Static texts in index.html: data-i18n (text), data-i18n-title, data-i18n-aria. */
+  function applyStatic() {
+    document.documentElement.lang = I18n.lang();
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
+    document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === I18n.lang())));
+    $("#saveState").textContent = t("foot.autosaved");
+    setCollapsed(app.classList.contains("collapsed"));
+  }
+
+  function setLanguage(lang) {
+    I18n.setLang(lang);
+    try { localStorage.setItem(STORE_LANG, I18n.lang()); } catch { /* ignore */ }
+    planCache = { key: "", result: null };
+    applyStatic();
+    render();
+  }
+
+  document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => setLanguage(b.dataset.lang)));
+
   setCollapsed(localStorage.getItem(STORE_SIDEBAR) === "1");
+  I18n.setLang(I18n.detect(localStorage.getItem(STORE_LANG), navigator.languages || [navigator.language]));
+  applyStatic();
   render();
 })();
