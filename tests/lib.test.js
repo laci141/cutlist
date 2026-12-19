@@ -345,3 +345,36 @@ test("corner cabinets: blind corner door + blind panel, L-corner two legs and tw
   assert.deepEqual([bl["L · Bottom"].length, bl["L · Bottom (leg)"].length], [882, 322]);
   assert.deepEqual([bl["L · Door"].width, bl["L · Door"].qty], [337, 2]);
 });
+
+const Cutlist = require("../src/lib.js");
+
+test("feet: none ignores leg height, adjustable range, auto count, plinth part", () => {
+  const base = { ...Cutlist.CABINET_DEFAULTS.base, id: "f", name: "F" };
+  assert.equal(Cutlist.cabinetHeights({ ...base, footType: "none", legHeight: 120 }).legs, 0);
+  const adj = { ...base, footType: "adjustable", legHeight: 120, legMin: 100, legMax: 150, legLoad: 100 };
+  const hw = Cutlist.cabinetHardware(adj, { frontGap: 3 });
+  assert.deepEqual([hw.legs, hw.footType, hw.legMin, hw.legMax, hw.legLoad], [4, "adjustable", 100, 150, 100]);
+  assert.equal(Cutlist.cabinetHardware({ ...adj, width: 900 }, {}).legs, 6);
+  assert.equal(Cutlist.cabinetHardware({ ...adj, legCount: 5 }, {}).legs, 5);
+  assert.equal(Cutlist.legOutOfRange(adj), false);
+  assert.equal(Cutlist.legOutOfRange({ ...adj, legHeight: 160 }), true);
+  assert.equal(Cutlist.legOutOfRange({ ...adj, footType: "fixed", legHeight: 160 }), false);
+  const parts = Cutlist.cabinetParts({ ...adj, footType: "plinth" }, { frontGap: 3, carcassThickness: 18 }, []);
+  const plinth = parts.find((p) => p.partKey === "plinth");
+  assert.deepEqual([plinth.length, plinth.width], [600, 120]);
+  assert.ok(!Cutlist.cabinetParts(adj, { frontGap: 3, carcassThickness: 18 }, []).some((p) => p.partKey === "plinth"));
+});
+
+test("door handle holes follow handleTop / handleSide / orientation", () => {
+  const cab = { ...Cutlist.CABINET_DEFAULTS.base, id: "h", name: "H", doors: 1, handleType: "bar", handleSpacing: 160, handleTop: 60, handleSide: 35, handleOrient: "v" };
+  const holes = (c) => Cutlist.drillPlan(c, { frontGap: 3, carcassThickness: 18 }).parts.find((p) => p.key === "door").holes.filter((h) => h.kind === "handle");
+  const v = holes(cab);
+  assert.deepEqual(v.map((h) => h.y), [60, 220]);
+  assert.ok(v.every((h) => h.x === v[0].x));
+  const hz = holes({ ...cab, handleOrient: "h" });
+  assert.deepEqual(hz.map((h) => h.y), [60, 60]);
+  assert.equal(Math.abs(hz[0].x - hz[1].x), 160);
+  const door = Cutlist.drillPlan({ ...cab, type: "wall" }, { frontGap: 3, carcassThickness: 18 }).parts.find((p) => p.key === "door");
+  assert.deepEqual(door.holes.filter((h) => h.kind === "handle").map((h) => Math.round(door.h - h.y)), [60, 220]);
+  assert.equal(holes({ ...cab, handleType: "knob" }).length, 1);
+});

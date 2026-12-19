@@ -278,13 +278,33 @@
 
   /** Standard bar handle hole spacings (32 mm system multiples, plus 96). */
   const HANDLE_SPACINGS = [64, 96, 128, 160, 192, 224, 256, 320];
+  /** Foot types: none, fixed legs, adjustable legs, adjustable legs behind a plinth panel. */
+  const FOOT_TYPES = ["none", "fixed", "adjustable", "plinth"];
+  /** Project defaults for handles and feet (used by cabinets with useDefault flags). */
+  const HANDLE_DEFAULT = { handleType: "bar", handleSpacing: 128, handleOrient: "v", handleTop: 60, handleSide: 35 };
+  const LEG_DEFAULT = { footType: "adjustable", legHeight: 120, legCount: 0, legMin: 100, legMax: 150, legLoad: 100, plinthHeight: 0 };
+
+  /** Leg count: explicit legCount, otherwise 4 (6 above 800 mm width). */
+  function legCountOf(cab, legs) {
+    if (!(legs > 0)) return 0;
+    const n = Math.round(Number(cab.legCount) || 0);
+    return n > 0 ? n : (Number(cab.width) || 0) > 800 ? 6 : 4;
+  }
+  /** Plinth panel height: plinthHeight, or the leg height when 0. */
+  const plinthHeightOf = (cab, legs) => (Number(cab.plinthHeight) > 0 ? Number(cab.plinthHeight) : legs);
+  /** True when the adjustable leg range does not cover the leg height. */
+  function legOutOfRange(cab) {
+    if (cab.footType !== "adjustable" && cab.footType !== "plinth") return false;
+    const h = Number(cab.legHeight) || 0, lo = Number(cab.legMin) || 0, hi = Number(cab.legMax) || 0;
+    return h > 0 && hi > 0 && (h < lo || h > hi);
+  }
 
   /**
    * Heights of one cabinet. heightMode "total" means the entered height
    * includes the legs (e.g. 1500 total, 120 legs, 1380 carcass).
    */
   function cabinetHeights(cab) {
-    const legs = Math.max(0, Number(cab.legHeight) || 0);
+    const legs = cab.footType === "none" ? 0 : Math.max(0, Number(cab.legHeight) || 0);
     const entered = Number(cab.height) || 0;
     const carcass = cab.heightMode === "total" ? entered - legs : entered;
     return { carcass, legs, total: carcass + legs };
@@ -384,13 +404,20 @@
     const doors = Number(cab.doors) || 0;
     const drawers = Number(cab.drawers) || 0;
     const fronts = doors + drawers;
-    const legCount = legs > 0 ? (W > 800 ? 6 : 4) : 0;
+    const legCount = legCountOf(cab, legs);
+    const footType = legs > 0 ? cab.footType || "fixed" : "none";
+    const adjustable = footType === "adjustable" || footType === "plinth";
     const handleType = cab.handleType || "none";
     const holesPerHandle = handleType === "bar" ? 2 : handleType === "knob" ? 1 : 0;
     const handles = holesPerHandle ? fronts : 0;
     return {
       legs: legCount,
       legHeight: legs,
+      footType,
+      legMin: adjustable ? Number(cab.legMin) || 0 : 0,
+      legMax: adjustable ? Number(cab.legMax) || 0 : 0,
+      legLoad: legCount ? Number(cab.legLoad) || 0 : 0,
+      plinthLength: footType === "plinth" ? W : 0,
       hinges: doors * hingesPerDoor(carcass - gap),
       handles,
       handleType,
@@ -418,6 +445,7 @@
     "Blind panel": "blindPanel", "Bottom (leg)": "bottomLeg", "Top rail (leg)": "topRailLeg", "Shelf (leg)": "shelfLeg", "Back (leg)": "backLeg",
     "Drawer side": "drawerSide", "Drawer front/back": "drawerInner",
     Tabletop: "tabletop", Leg: "leg", "Left leg": "legL", "Right leg": "legR", Rail: "rail", "Modesty panel": "modesty", "Lower shelf": "lowerShelf",
+    Plinth: "plinth",
   };
 
   const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
@@ -530,6 +558,9 @@
     if (cab.worktop && FLOOR_TYPES.includes(cab.type) && !settings.worktopRun) {
       add("Worktop", W, D + 40, 1, "worktop", BAND_FRONT, true);
     }
+    // plinth cover panel on the front legs (front board, long edge banded)
+    const legs = cabinetHeights(cab).legs;
+    if (cab.footType === "plinth" && legs > 0) add("Plinth", W, plinthHeightOf(cab, legs), 1, "front", BAND_FRONT, true);
     return parts;
 
     /**
@@ -698,20 +729,29 @@
     parts.unshift(sideL, sideR);
     return { parts: parts.filter((p) => p.holes.length), settings: d };
 
-    function addHandle(part, c, set, onLeft, vertical) {
+    function addHandle(part, c, set, onLeft, door) {
       const type = c.handleType || "none";
       if (type === "none") return;
       const sp = Number(c.handleSpacing) || 128;
       const wall = c.type === "wall";
-      if (vertical) {
-        const x = onLeft ? set.handleInset : part.w - set.handleInset;
-        const yc = wall ? part.h - set.handleFromTop - sp / 2 : set.handleFromTop + sp / 2;
-        if (type === "knob") part.holes.push({ kind: "handle", x, y: wall ? part.h - set.handleFromTop : set.handleFromTop, d: 5, through: true });
-        else for (const s of [-1, 1]) part.holes.push({ kind: "handle", x, y: yc + (s * sp) / 2, d: 5, through: true });
+      const top = c.handleTop !== undefined && c.handleTop !== "" ? Number(c.handleTop) : set.handleFromTop;
+      const side = c.handleSide !== undefined && c.handleSide !== "" ? Number(c.handleSide) : set.handleInset;
+      const push = (x, y) => part.holes.push({ kind: "handle", x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, d: 5, through: true });
+      if (door) {
+        // y measured from the top edge (wall units: from the bottom edge), x from the opening edge
+        const yAt = (v) => (wall ? part.h - v : v);
+        const xAt = (v) => (onLeft ? v : part.w - v);
+        if ((c.handleOrient || "v") === "v") {
+          push(xAt(side), yAt(top));
+          if (type === "bar") push(xAt(side), yAt(top + sp));
+        } else {
+          push(xAt(side), yAt(top));
+          if (type === "bar") push(xAt(side + sp), yAt(top));
+        }
       } else {
         const y = Math.min(45, part.h / 2);
-        if (type === "knob") part.holes.push({ kind: "handle", x: part.w / 2, y, d: 5, through: true });
-        else for (const s of [-1, 1]) part.holes.push({ kind: "handle", x: part.w / 2 + (s * sp) / 2, y, d: 5, through: true });
+        if (type === "knob") push(part.w / 2, y);
+        else for (const s of [-1, 1]) push(part.w / 2 + (s * sp) / 2, y);
       }
     }
   }
@@ -767,6 +807,11 @@
     cabinetHardware,
     hingesPerDoor,
     HANDLE_SPACINGS,
+    FOOT_TYPES,
+    HANDLE_DEFAULT,
+    LEG_DEFAULT,
+    legCountOf,
+    legOutOfRange,
     CABINET_DEFAULTS,
   };
 });
