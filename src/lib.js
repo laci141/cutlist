@@ -200,12 +200,62 @@
   // -------------------------------------------------------- kitchen cabinets
 
   const CABINET_DEFAULTS = {
-    base: { width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0 },
-    drawer: { width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3 },
-    sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0 },
-    wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0 },
-    tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0 },
+    base: { width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
+    drawer: { width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
+    sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
+    wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
+    tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128 },
   };
+
+  /** Standard bar handle hole spacings (32 mm system multiples, plus 96). */
+  const HANDLE_SPACINGS = [64, 96, 128, 160, 192, 224, 256, 320];
+
+  /**
+   * Heights of one cabinet. heightMode "total" means the entered height
+   * includes the legs (e.g. 1500 total, 120 legs, 1380 carcass).
+   */
+  function cabinetHeights(cab) {
+    const legs = Math.max(0, Number(cab.legHeight) || 0);
+    const entered = Number(cab.height) || 0;
+    const carcass = cab.heightMode === "total" ? entered - legs : entered;
+    return { carcass, legs, total: carcass + legs };
+  }
+
+  /**
+   * Rule-of-thumb hinge count by door height for ~600 mm wide doors
+   * (interpolated from hinge maker charts; heavy doors need more).
+   */
+  function hingesPerDoor(doorHeight) {
+    if (doorHeight <= 900) return 2;
+    if (doorHeight <= 1600) return 3;
+    if (doorHeight <= 2000) return 4;
+    return 5;
+  }
+
+  /** Hardware for one cabinet: legs, hinges, handles and their drill holes, runners, shelf pins. */
+  function cabinetHardware(cab, settings) {
+    const gap = Number(settings.frontGap) || 3;
+    const { carcass, legs } = cabinetHeights(cab);
+    const W = Number(cab.width) || 0;
+    const doors = Number(cab.doors) || 0;
+    const drawers = Number(cab.drawers) || 0;
+    const fronts = doors + drawers;
+    const legCount = legs > 0 ? (W > 800 ? 6 : 4) : 0;
+    const handleType = cab.handleType || "none";
+    const holesPerHandle = handleType === "bar" ? 2 : handleType === "knob" ? 1 : 0;
+    const handles = holesPerHandle ? fronts : 0;
+    return {
+      legs: legCount,
+      legHeight: legs,
+      hinges: doors * hingesPerDoor(carcass - gap),
+      handles,
+      handleType,
+      handleSpacing: handleType === "bar" ? Number(cab.handleSpacing) || 128 : 0,
+      handleHoles: handles * holesPerHandle,
+      runnerPairs: drawers,
+      shelfPins: 4 * (Number(cab.shelves) || 0),
+    };
+  }
 
   // stable keys for translating generated part names in the UI
   const PART_KEYS = {
@@ -229,7 +279,7 @@
     const t = Number(settings.carcassThickness) || 18;
     const gap = Number(settings.frontGap) || 3;
     const W = Number(cab.width);
-    const H = Number(cab.height);
+    const H = cabinetHeights(cab).carcass;
     const D = Number(cab.depth);
     const inner = W - 2 * t;
     const label = cab.name || cab.type;
@@ -278,6 +328,10 @@
     expandParts,
     edgeLength,
     cabinetParts,
+    cabinetHeights,
+    cabinetHardware,
+    hingesPerDoor,
+    HANDLE_SPACINGS,
     CABINET_DEFAULTS,
   };
 });
