@@ -281,27 +281,28 @@
   /**
    * Blum drawer systems: deductions in mm from LW (inside cabinet width) and
    * NL (nominal length). "verified" marks values confirmed from Blum
-   * catalogue extracts; the rest are best estimates the user must check.
-   * Sources: Blum LEGRABOX and TANDEMBOX antaro ordering information,
-   * MOVENTO/TANDEM installation instructions (see README).
+   * Blum documents (page references in docs/blum-drawers.md):
+   * LEGRABOX ordering and planning information (cme172774), TANDEMBOX
+   * antaro ordering and planning information (cme108331), MOVENTO 769R
+   * specifications (mov769r).
    */
   const DRAWER_SYSTEMS = {
     tandembox: {
       kind: "metal", label: "TANDEMBOX antaro",
       bottomW: 75, bottomL: 24, backW: 87, thickness: 16,
-      backH: { M: 84, C: 167, D: 199 },
-      verified: { bottomW: true, bottomL: true, backW: true, M: true, C: true, D: true },
+      backH: { N: 69, M: 84, K: 116, C: 167, D: 199 },
+      verified: { bottomW: true, bottomL: true, backW: true, N: true, M: true, K: true, C: true, D: true },
     },
     legrabox: {
       kind: "metal", label: "LEGRABOX",
       bottomW: 35, bottomL: 10, backW: 38, thickness: 16,
-      backH: { M: 63, K: 101, C: 148, F: 212 },
-      verified: { bottomW: true, bottomL: true, backW: true, M: true, C: true, K: false, F: false },
+      backH: { N: 39, M: 63, K: 101, C: 148, F: 212 },
+      verified: { bottomW: true, bottomL: true, backW: true, N: true, M: true, K: true, C: true, F: true },
     },
     movento: {
       kind: "wood", label: "MOVENTO / TANDEM",
       insideW: 42, sideT: 16, recess: 13, notchH: 13, notchW: 50, lengthDeduct: 0, thickness: 16,
-      verified: { insideW: true, sideT: true, notchH: true, notchW: true, recess: false, lengthDeduct: false },
+      verified: { insideW: true, sideT: true, notchH: true, notchW: true, recess: true, lengthDeduct: true },
     },
   };
 

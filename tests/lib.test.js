@@ -236,3 +236,13 @@ test("drawer box parts are added to the cabinet on the drawer board", () => {
   const none = cabinetParts({ ...BASE }, S, []);
   assert.ok(!none.some((p) => /Drawer (bottom|back)/.test(p.name)));
 });
+
+test("Blum back heights match the Blum planning documents", () => {
+  const { DRAWER_SYSTEMS } = require("../src/lib.js");
+  // TANDEMBOX antaro ordering info p5/7/11/15/21, LEGRABOX ordering info p11/15/23/33/63
+  assert.deepEqual(DRAWER_SYSTEMS.tandembox.backH, { N: 69, M: 84, K: 116, C: 167, D: 199 });
+  assert.deepEqual(DRAWER_SYSTEMS.legrabox.backH, { N: 39, M: 63, K: 101, C: 148, F: 212 });
+  for (const k of ["tandembox", "legrabox", "movento"]) {
+    assert.ok(Object.values(DRAWER_SYSTEMS[k].verified).every(Boolean), `${k} fully verified`);
+  }
+});

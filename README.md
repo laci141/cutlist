@@ -14,7 +14,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Kitchen cabinets**: base, drawer, sink, wall and tall units. All carcass, back and front parts are generated automatically (frameless / European construction).
 - **Materials per cabinet**: left side, right side, bottom/top/rails, shelves, back, fronts and an optional worktop can each use their own board and edge band; the inner width follows the real side thicknesses. Save a choice as the project default for new cabinets.
 - **Edge bands**: list of edge band types (thickness, price per metre); banding is totalled per type.
-- **Blum drawers**: TANDEMBOX antaro, LEGRABOX (bottom + back) and MOVENTO/TANDEM wooden boxes; nominal length picked from the cabinet depth; editable constants with ⚠ markers for unconfirmed values. See [docs/blum-drawers.md](docs/blum-drawers.md).
+- **Blum drawers**: TANDEMBOX antaro, LEGRABOX (bottom + back) and MOVENTO/TANDEM wooden boxes; nominal length picked from the cabinet depth; constants taken from the Blum planning PDFs (page references in the doc), editable. See [docs/blum-drawers.md](docs/blum-drawers.md).
 - **Legs & height**: leg height per cabinet; the height can be entered as carcass only or as total incl. legs (e.g. 1500 total − 120 legs = 1380 carcass).
 - **Handles**: none, knob (1 hole) or bar handle (2 holes) with standard hole spacing (64–320 mm).
 - **Hardware list**: legs, hinges (by door height), handles, drill holes, drawer runners, shelf pins: totals and per cabinet.
