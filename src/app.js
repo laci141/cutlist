@@ -100,7 +100,7 @@
   }
 
   /** Worktop board: assumption 4100 × 600 × 38 mm, the common EU stock size. */
-  const defaultWorktop = () => ({ id: "worktop", name: t("mat.worktop"), length: 4100, width: 600, thickness: 38, grain: true, price: 0 });
+  const defaultWorktop = () => ({ id: "worktop", name: t("mat.worktop"), length: 4100, width: 600, thickness: 38, grain: true, price: 0, trim: 0 });
   const defaultEdgebands = () => [
     { id: "eb-white", name: t("eb.white"), thickness: 0.8, price: 0 },
     { id: "eb-decor", name: t("eb.decor"), thickness: 2, price: 0 },
@@ -136,6 +136,8 @@
     if (!st || !Array.isArray(st.cabinets)) return st;
     if (!Array.isArray(st.materials)) st.materials = [];
     if (!st.materials.some((m) => m.id === "worktop")) st.materials.push(defaultWorktop());
+    // finished worktop edges need no trim
+    st.materials.forEach((m) => { if (m.id === "worktop" && (m.trim === undefined || m.trim === "")) m.trim = 0; });
     if (!Array.isArray(st.edgebands) || !st.edgebands.length) st.edgebands = defaultEdgebands();
     if (!st.cabDefaults) st.cabDefaults = defaultCabRoles();
     st.cabinets = st.cabinets.map((c) => {
@@ -570,14 +572,20 @@
       body: `
         <div class="grid cols-2">
           <button class="btn primary" type="button" data-x="xlsx" style="grid-column:1/-1">${t("exp.xlsx")}</button>
-          <button class="btn" type="button" data-x="csv-parts">${t("exp.csvParts")}</button>
-          <button class="btn" type="button" data-x="csv-layout">${t("exp.csvLayout")}</button>
           <button class="btn" type="button" data-x="print-plan">${t("exp.printPlan")}</button>
           <button class="btn" type="button" data-x="print-labels">${t("exp.printLabels")}</button>
           <button class="btn" type="button" data-x="json">${t("exp.json")}</button>
           <button class="btn" type="button" data-x="import">${t("exp.import")}</button>
         </div>
-        <p class="hint">${t("exp.hint")}</p>
+        <details style="margin-top:14px">
+          <summary class="muted" style="cursor:pointer">${t("exp.csvMore")}</summary>
+          <p class="hint">${t("exp.csvWarn")}</p>
+          <div class="grid cols-2">
+            <button class="btn" type="button" data-x="csv-parts">${t("exp.csvParts")}</button>
+            <button class="btn" type="button" data-x="csv-layout">${t("exp.csvLayout")}</button>
+          </div>
+          <p class="hint">${t("exp.hint")}</p>
+        </details>
         <input type="file" accept="application/json,.json" hidden data-file>`,
     });
     backdrop.addEventListener("click", (e) => {
@@ -801,10 +809,12 @@
     const boardCost = groups.reduce((s, g) => s + g.result.sheetCount * num(g.material.price), 0);
     const cost = boardCost + edgeCost(plan.parts);
     const unplaced = groups.flatMap((g) => g.result.unplaced.map((u) => ({ ...u, material: g.material })));
+    const splitParts = groups.flatMap((g) => g.result.split || []);
     const offcutCount = groups.reduce((s, g) => s + g.result.sheets.reduce((a, sh) => a + sh.offcuts.length, 0), 0);
 
     el.innerHTML = `
       <div class="print-only"><h1>${esc(t("plan.printTitle", { name: state.name }))}</h1><p>${t("plan.printMeta", { kerf: state.settings.kerf, trim: state.settings.trim, date: new Date().toLocaleDateString(I18n.locale()) })}</p></div>
+      ${splitParts.length ? `<div class="warn-box" style="color:var(--text);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.10)">${t("plan.split", { list: splitParts.map((x) => `${esc(x.name)} → ${x.pieces}`).join(", ") })}</div>` : ""}
       ${unplaced.length ? `<div class="warn-box">${t("plan.unplaced", { n: unplaced.length, names: unplaced.map((u) => esc(u.name)).join(", ") })}</div>` : ""}
       <div class="stats">
         <div class="glass-panel stat"><div class="stat-label">${t("plan.sheets")}</div><div class="stat-value">${sheets}</div><div class="stat-sub">${t("plan.materials", { n: groups.length })}</div></div>
@@ -1003,7 +1013,7 @@
         <div class="material-head"><h2>${t("mat.boards")}</h2><span class="muted">${t("mat.grainHint")}</span>
           <button class="btn" type="button" data-add-mat style="margin-left:auto"><svg><use href="#i-plus"/></svg>${t("btn.addBoard")}</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.thickness")}</th><th>${t("f.grain")}</th><th class="num">${t("f.pricePerSheet")}</th><th></th></tr></thead>
+          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.thickness")}</th><th>${t("f.grain")}</th><th class="num">${t("f.pricePerSheet")}</th><th class="num">${t("f.trim")}</th><th></th></tr></thead>
           <tbody>${state.materials.map((m) => `
             <tr data-id="${esc(m.id)}">
               <td><input class="name" data-f="name" value="${esc(matName(m))}" aria-label="${esc(t("f.name"))}"></td>
@@ -1012,6 +1022,7 @@
               <td><input data-f="thickness" inputmode="decimal" list="thickList" value="${m.thickness}" aria-label="${esc(t("f.thickness"))}" style="min-width:70px"></td>
               <td><input type="checkbox" data-f="grain" ${m.grain ? "checked" : ""} aria-label="${esc(t("f.grain"))}"></td>
               <td><input data-f="price" inputmode="decimal" value="${m.price}" aria-label="${esc(t("f.pricePerSheet"))}"></td>
+              <td><input data-f="trim" inputmode="decimal" value="${m.trim ?? ""}" placeholder="${esc(String(state.settings.trim))}" aria-label="${esc(t("f.trim"))}" style="min-width:64px"></td>
               <td>${["carcass", "front", "back"].includes(m.id) ? "" : `<button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: matName(m) }))}"><svg><use href="#i-close"/></svg></button>`}</td>
             </tr>`).join("")}</tbody>
         </table></div>
@@ -1052,6 +1063,7 @@
         const f = e.target.dataset.f;
         if (f === "grain") m.grain = e.target.checked;
         else if (f === "name") m.name = e.target.value;
+        else if (f === "trim") m.trim = e.target.value.trim() === "" ? undefined : Math.max(0, num(e.target.value));
         else if (f) m[f] = Math.max(0, num(e.target.value));
         // the carcass board drives the cabinet construction thickness
         if (f === "thickness" && m.id === "carcass" && m.thickness > 0) state.settings.carcassThickness = m.thickness;
