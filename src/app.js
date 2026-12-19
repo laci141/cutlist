@@ -667,12 +667,20 @@
   }
 
   function layoutRows(num0) {
-    const rows = [[t("csv.material"), t("csv.sheet"), t("csv.part"), t("csv.copy"), t("csv.ofQty"), t("csv.x"), t("csv.y"), t("csv.length"), t("csv.width"), t("csv.rotated")]];
-    for (const g of computePlan().byMaterial) {
+    const rows = [[t("plan.label"), t("csv.material"), t("csv.sheet"), t("plan.cutter"), t("hw.cabinet"), t("csv.part"), t("csv.copy"), t("csv.ofQty"), t("csv.x"), t("csv.y"), t("csv.length"), t("csv.width"), t("csv.rotated"), t("plan.cut")]];
+    const plan = computePlan();
+    const partsById = Object.fromEntries(plan.parts.map((p) => [p.id, p]));
+    const done = state.cutDone || {};
+    const cutters = state.cutters || {};
+    let no = 0;
+    for (const g of plan.byMaterial) {
       if (!g.result) continue;
-      g.result.sheets.forEach((s, i) => {
-        for (const p of s.placed) rows.push([matName(g.material), i + 1, p.name, p.copy, p.qty, num0(p.x), num0(p.y), num0(p.w), num0(p.h), t(p.rotated ? "info.yes" : "info.no")]);
-      });
+      for (const s of g.result.sheets) {
+        no += 1;
+        for (const p of numberSheet(s, no, partsById, g.material.id)) {
+          rows.push([p.label, matName(g.material), no, cutters[`${g.material.id}|${no}`] || "", p.owner.name, p.short, p.copy, p.qty, num0(p.x), num0(p.y), num0(p.w), num0(p.h), t(p.rotated ? "info.yes" : "info.no"), done[p.key] ? "✓" : ""]);
+        }
+      }
     }
     return rows;
   }
@@ -703,7 +711,7 @@
   function downloadXlsx() {
     const sheets = [
       { name: t("nav.parts"), rows: partsRows(round1), left: [0, 1, 10] },
-      { name: t("nav.plan"), rows: layoutRows(round1), left: [0, 2] },
+      { name: t("nav.plan"), rows: layoutRows(round1), left: [1, 3, 4, 5] },
       { name: t("nav.hardware"), rows: hardwareRows(), left: [0, 4] },
     ];
     let checked;
@@ -755,32 +763,85 @@
     return h;
   }
 
-  function sheetSvg(material, sheet, index) {
+  /** Stable key of one cut piece (survives re-layout): board | part | copy | piece. */
+  const pieceKey = (matId, p) => `${matId}|${p.partId}|${p.copy}|${p.piece || 1}`;
+  let planFilter = "";
+
+  /** Which cabinet a part belongs to ("" = own parts) and its display name. */
+  function ownerOf(part) {
+    if (part && part.cabinetId) {
+      const cab = state.cabinets.find((c) => c.id === part.cabinetId);
+      return { id: part.cabinetId, name: cab ? cab.name : "?" };
+    }
+    return { id: "own", name: t("parts.yours") };
+  }
+
+  /** Placed pieces in reading order (top to bottom, left to right) with a label like 2-07. */
+  function numberSheet(sheet, globalNo, partsById, matId) {
+    return sheet.placed
+      .slice()
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+      .map((p, i) => {
+        const part = partsById[p.partId] || {};
+        const owner = ownerOf(part);
+        const short = part.partKey ? t("pn." + part.partKey) : part.name || p.name;
+        return { ...p, no: i + 1, label: `${globalNo}-${String(i + 1).padStart(2, "0")}`, owner, short: short + (p.pieces ? ` (${p.piece}/${p.pieces})` : ""), key: pieceKey(matId, p) };
+      });
+  }
+
+  function sheetSvg(material, sheet, numbered, globalNo) {
     const L = material.length;
     const Wd = material.width;
     const stroke = Math.max(L, Wd) / 400;
+    const done = state.cutDone || {};
     const offcuts = sheet.offcuts.map((r) => `
       <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#hatch)" stroke="rgba(34,197,94,.55)" stroke-width="${stroke}" stroke-dasharray="${stroke * 4}"><title>${esc(t("plan.offcutTitle", { w: fmt(r.w), h: fmt(r.h) }))}</title></rect>`).join("");
-    const parts = sheet.placed.map((p) => {
-      const fs = Math.max(18, Math.min(p.w / 9, p.h / 3.2, 64));
-      const showText = p.w > fs * 4 && p.h > fs * 1.6;
-      const showDims = showText && p.h > fs * 3;
-      const name = p.name.length > p.w / (fs * 0.55) ? p.name.slice(0, Math.max(3, Math.floor(p.w / (fs * 0.55)) - 1)) + "…" : p.name;
+    const parts = numbered.map((p) => {
+      const isDone = Boolean(done[p.key]);
+      const dim = planFilter && p.owner.id !== planFilter;
+      const fs = Math.max(18, Math.min(p.w / 9, p.h / 3.4, 60));
+      const badge = Math.max(26, Math.min(p.w / 4.2, p.h / 2.6, 56));
+      const lines = [];
+      if (p.h > fs * 2.2 && p.w > fs * 4) lines.push([p.owner.name, fs, 700, "#fff"]);
+      if (p.h > fs * 3.4 && p.w > fs * 4) lines.push([p.short, fs * 0.9, 600, "rgba(255,255,255,.92)"]);
+      if (p.h > fs * 4.6 && p.w > fs * 4) lines.push([`${fmt(p.w)} × ${fmt(p.h)}${p.rotated ? " ↻" : ""}`, fs * 0.8, 400, "rgba(255,255,255,.8)"]);
+      const maxChars = (txt, size) => (txt.length > p.w / (size * 0.56) ? txt.slice(0, Math.max(3, Math.floor(p.w / (size * 0.56)) - 1)) + "…" : txt);
+      const totalH = lines.reduce((a, l) => a + l[1] * 1.15, 0);
+      let y = p.y + p.h / 2 - totalH / 2;
+      const text = lines.map(([txt, size, weight, fill]) => { y += size * 1.05; return `<text x="${p.x + p.w / 2}" y="${y}" font-size="${size}" text-anchor="middle" fill="${fill}" font-weight="${weight}">${esc(maxChars(txt, size))}</text>`; }).join("");
       return `
-        <g class="part" data-part="${esc(p.partId)}" data-copy="${p.copy}" data-sheet="${index + 1}" tabindex="0" role="button" aria-label="${esc(p.name)} ${fmt(p.w)} by ${fmt(p.h)} millimetres">
-          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="hsla(${hue(p.partId)},70%,58%,.55)" stroke="rgba(255,255,255,.85)" stroke-width="${stroke}"/>
-          ${showText ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 - (showDims ? fs * 0.35 : -fs * 0.35)}" font-size="${fs}" text-anchor="middle" fill="#fff" font-weight="600">${esc(name)}</text>` : ""}
-          ${showDims ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 + fs * 0.95}" font-size="${fs * 0.85}" text-anchor="middle" fill="rgba(255,255,255,.85)">${fmt(p.w)} × ${fmt(p.h)}${p.rotated ? " ↻" : ""}</text>` : ""}
-          <title>${esc(p.name)} (${p.copy}/${p.qty}) ${fmt(p.w)} × ${fmt(p.h)} mm${p.rotated ? ", " + t("plan.rotated") : ""}</title>
+        <g class="part${isDone ? " done" : ""}${dim ? " dim" : ""}" data-key="${esc(p.key)}" data-part="${esc(p.partId)}" data-copy="${p.copy}" data-owner="${esc(p.owner.id)}" tabindex="0" role="button" aria-pressed="${isDone}" aria-label="${esc(p.label)} ${esc(p.owner.name)} ${esc(p.short)} ${fmt(p.w)} × ${fmt(p.h)} mm">
+          <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="hsla(${hue(p.owner.id)},62%,56%,.6)" stroke="rgba(255,255,255,.85)" stroke-width="${stroke}"/>
+          ${text}
+          <rect x="${p.x + stroke * 2}" y="${p.y + stroke * 2}" width="${badge * 1.9}" height="${badge}" rx="${badge / 4}" fill="rgba(11,16,32,.78)"/>
+          <text x="${p.x + stroke * 2 + badge * 0.95}" y="${p.y + stroke * 2 + badge * 0.74}" font-size="${badge * 0.62}" text-anchor="middle" fill="#fff" font-weight="800">${p.label.split("-")[1]}</text>
+          ${isDone ? `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="rgba(15,20,30,.62)"/><path d="M${p.x + p.w / 2 - badge * 0.7} ${p.y + p.h / 2} l${badge * 0.5} ${badge * 0.5} l${badge} -${badge}" stroke="#86efac" stroke-width="${badge * 0.22}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+          <title>${esc(p.label)} · ${esc(p.owner.name)} · ${esc(p.short)} (${p.copy}/${p.qty}) ${fmt(p.w)} × ${fmt(p.h)} mm${p.rotated ? ", " + t("plan.rotated") : ""}</title>
         </g>`;
     }).join("");
     return `
-      <svg class="sheet-svg" viewBox="0 0 ${L} ${Wd}" role="img" aria-label="${esc(t("plan.sheetAria", { i: index + 1 }))}">
+      <svg class="sheet-svg" viewBox="0 0 ${L} ${Wd}" role="img" aria-label="${esc(t("plan.sheetAria", { i: globalNo }))}">
         <defs><pattern id="hatch" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="40" height="40" fill="rgba(34,197,94,.08)"/><line x1="0" y1="0" x2="0" y2="40" stroke="rgba(34,197,94,.35)" stroke-width="8"/></pattern></defs>
         <rect width="${L}" height="${Wd}" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" stroke-width="${stroke}"/>
-        ${material.grain ? `<path d="M${L * 0.02} ${Wd * 0.04}h${L * 0.08}m-${L * 0.015} -${Wd * 0.012}l${L * 0.015} ${Wd * 0.012}l-${L * 0.015} ${Wd * 0.012}" stroke="rgba(255,255,255,.5)" stroke-width="${stroke * 1.5}" fill="none"/>` : ""}
+        ${material.grain ? `<path d="M${L * 0.9} ${Wd * 0.04}h${L * 0.08}m-${L * 0.015} -${Wd * 0.012}l${L * 0.015} ${Wd * 0.012}l-${L * 0.015} ${Wd * 0.012}" stroke="rgba(255,255,255,.5)" stroke-width="${stroke * 1.5}" fill="none"/>` : ""}
         ${offcuts}${parts}
       </svg>`;
+  }
+
+  /** Legend under a sheet: label, cabinet, part, size, copy, cut tick. */
+  function sheetLegend(numbered) {
+    const done = state.cutDone || {};
+    return `
+      <div class="table-wrap legend"><table>
+        <thead><tr><th>#</th><th>${t("hw.cabinet")}</th><th>${t("f.part")}</th><th class="num">${t("info.size")}</th><th class="num">${t("info.copy")}</th><th>${t("plan.cut")}</th></tr></thead>
+        <tbody>${numbered.map((p) => `
+          <tr data-key="${esc(p.key)}" data-owner="${esc(p.owner.id)}" class="${done[p.key] ? "done" : ""}${planFilter && p.owner.id !== planFilter ? " dim" : ""}">
+            <td><span class="pill" style="background:hsla(${hue(p.owner.id)},62%,56%,.7)">${p.label.split("-")[1]}</span></td>
+            <td>${esc(p.owner.name)}</td><td>${esc(p.short)}</td>
+            <td class="num">${fmt(p.w)} × ${fmt(p.h)}</td><td class="num">${p.copy}/${p.qty}</td>
+            <td><input type="checkbox" data-tick ${done[p.key] ? "checked" : ""} aria-label="${esc(t("plan.cut"))} ${esc(p.label)}"></td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
   }
 
   function renderPlan() {
@@ -810,7 +871,16 @@
     const cost = boardCost + edgeCost(plan.parts);
     const unplaced = groups.flatMap((g) => g.result.unplaced.map((u) => ({ ...u, material: g.material })));
     const splitParts = groups.flatMap((g) => g.result.split || []);
-    const offcutCount = groups.reduce((s, g) => s + g.result.sheets.reduce((a, sh) => a + sh.offcuts.length, 0), 0);
+    const partsById = Object.fromEntries(plan.parts.map((p) => [p.id, p]));
+    const done = state.cutDone || {};
+    const cutters = state.cutters || {};
+    let globalNo = 0;
+    const sheetData = groups.map((g) => ({ g, sheets: g.result.sheets.map((s) => { globalNo += 1; return { s, no: globalNo, numbered: numberSheet(s, globalNo, partsById, g.material.id) }; }) }));
+    const allNumbered = sheetData.flatMap((x) => x.sheets.flatMap((y) => y.numbered));
+    const doneCount = allNumbered.filter((p) => done[p.key]).length;
+    const owners = [];
+    for (const p of allNumbered) if (!owners.some((o) => o.id === p.owner.id)) owners.push(p.owner);
+    if (planFilter && !owners.some((o) => o.id === planFilter)) planFilter = "";
 
     el.innerHTML = `
       <div class="print-only"><h1>${esc(t("plan.printTitle", { name: state.name }))}</h1><p>${t("plan.printMeta", { kerf: state.settings.kerf, trim: state.settings.trim, date: new Date().toLocaleDateString(I18n.locale()) })}</p></div>
@@ -819,34 +889,64 @@
       <div class="stats">
         <div class="glass-panel stat"><div class="stat-label">${t("plan.sheets")}</div><div class="stat-value">${sheets}</div><div class="stat-sub">${t("plan.materials", { n: groups.length })}</div></div>
         <div class="glass-panel stat"><div class="stat-label">${t("plan.yield")}</div><div class="stat-value">${fmt((used / total) * 100, 1)}%</div><div class="stat-sub">${t("plan.waste", { m2: fmt((total - used) / 1e6, 2) })}</div></div>
-        <div class="glass-panel stat"><div class="stat-label">${t("plan.pieces")}</div><div class="stat-value">${pieces}</div><div class="stat-sub">${t("plan.offcuts", { n: offcutCount })}</div></div>
+        <div class="glass-panel stat"><div class="stat-label">${t("plan.pieces")}</div><div class="stat-value">${doneCount} / ${pieces}</div><div class="stat-sub">${t("plan.cutProgress")}</div></div>
         <div class="glass-panel stat"><div class="stat-label">${t("plan.edge")}</div><div class="stat-value">${fmt(edges.meters, 1)} m</div><div class="stat-sub">${t("plan.edgeExtra", { p: fmt(state.settings.edgeWaste) })}</div></div>
         <div class="glass-panel stat"><div class="stat-label">${t("plan.cost")}</div><div class="stat-value">${cost > 0 ? fmt(cost) + " " + cur : "–"}</div><div class="stat-sub">${t(cost > 0 ? "plan.costSub" : "plan.costHint")}</div></div>
       </div>
-      ${groups.map((g) => `
+      <div class="glass-panel no-print filter-bar">
+        <span class="muted">${t("plan.showCabinet")}</span>
+        <button type="button" class="chip${planFilter ? "" : " on"}" data-filter="">${t("plan.all")}</button>
+        ${owners.map((o) => `<button type="button" class="chip${planFilter === o.id ? " on" : ""}" data-filter="${esc(o.id)}"><i style="background:hsl(${hue(o.id)},62%,56%)"></i>${esc(o.name)}</button>`).join("")}
+        <button type="button" class="btn" data-reset-cut style="margin-left:auto">${t("plan.resetCut")}</button>
+      </div>
+      ${sheetData.map(({ g, sheets: list }) => `
         <div class="glass-panel">
           <div class="material-head">
             <h2>${esc(matName(g.material))}</h2>
             <span class="muted">${t("plan.matMeta", { l: g.material.length, w: g.material.width, n: g.result.sheetCount, y: fmt(g.result.utilization * 100, 1) })}${g.material.grain ? " · " + t("plan.grain") : ""}</span>
           </div>
           <div class="sheets">
-            ${g.result.sheets.map((s, i) => `
-              <div class="sheet-card">
-                <header><span>${t("plan.sheetOf", { i: i + 1, n: g.result.sheetCount })}</span><span>${t("plan.sheetMeta", { n: s.placed.length, y: fmt(s.utilization * 100, 1) })}</span></header>
-                ${sheetSvg(g.material, s, i)}
-              </div>`).join("")}
+            ${list.map(({ s, no, numbered }) => {
+              const ck = `${g.material.id}|${no}`;
+              const sheetDone = numbered.filter((p) => done[p.key]).length;
+              return `
+              <div class="sheet-card${sheetDone === numbered.length ? " complete" : ""}">
+                <header><b>${t("plan.sheetNo", { i: no })}</b><span>${t("plan.sheetMeta", { n: numbered.length, y: fmt(s.utilization * 100, 1) })} · ✓ ${sheetDone}/${numbered.length}</span></header>
+                <label class="cutter">${t("plan.cutter")} <input data-cutter="${esc(ck)}" value="${esc(cutters[ck] || "")}" placeholder="${esc(t("plan.cutterPh"))}"></label>
+                ${sheetSvg(g.material, s, numbered, no)}
+                ${sheetLegend(numbered)}
+              </div>`;
+            }).join("")}
           </div>
         </div>`).join("")}
-      <p class="hint no-print">${t("plan.clickHint", { min: state.settings.minOffcut })}</p>`;
+      <p class="hint no-print">${t("plan.clickHint2", { min: state.settings.minOffcut })}</p>`;
 
+    const toggle = (key) => {
+      state.cutDone = { ...(state.cutDone || {}) };
+      if (state.cutDone[key]) delete state.cutDone[key];
+      else state.cutDone[key] = true;
+      commit();
+    };
     el.querySelectorAll(".part").forEach((g) => {
-      const openInfo = () => {
-        const mat = groups.find((x) => x.parts.some((p) => p.id === g.dataset.part));
-        partInfoDialog(g.dataset.part, g.dataset.copy, g.dataset.sheet, mat ? matName(mat.material) : "");
-      };
-      g.addEventListener("click", openInfo);
-      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInfo(); } });
+      g.addEventListener("click", () => toggle(g.dataset.key));
+      g.addEventListener("dblclick", () => partInfoDialog(g.dataset.part, g.dataset.copy, "", ""));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(g.dataset.key); } });
+      // hover: highlight every copy of the same part on all sheets
+      g.addEventListener("mouseenter", () => el.querySelectorAll(`.part[data-part="${CSS.escape(g.dataset.part)}"]`).forEach((x) => x.classList.add("same")));
+      g.addEventListener("mouseleave", () => el.querySelectorAll(".part.same").forEach((x) => x.classList.remove("same")));
     });
+    el.querySelectorAll("[data-tick]").forEach((cb) => cb.addEventListener("change", () => toggle(cb.closest("tr").dataset.key)));
+    el.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => { planFilter = b.dataset.filter; render(); }));
+    el.querySelectorAll("[data-cutter]").forEach((inp) => inp.addEventListener("change", () => {
+      state.cutters = { ...(state.cutters || {}), [inp.dataset.cutter]: inp.value.trim() };
+      commit();
+    }));
+    $("[data-reset-cut]", el).addEventListener("click", () => openModal({
+      title: t("plan.resetCut"),
+      body: `<p>${t("plan.resetBody")}</p>`,
+      submitLabel: t("plan.resetCut"),
+      onSubmit() { state.cutDone = {}; commit(); },
+    }));
   }
 
   function edgeChipButtons(p, editable) {
