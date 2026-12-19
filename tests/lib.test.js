@@ -294,3 +294,38 @@ test("DXF has outlines, circles on hole layers and a valid end", () => {
   assert.ok(dxf.trim().endsWith("EOF"));
   assert.equal((dxf.match(/\r\nCIRCLE\r\n/g) || []).length, plan.parts.reduce((s, p) => s + p.holes.length, 0));
 });
+
+test("dining table with panel legs: top, 2 legs, rail", () => {
+  const { CABINET_DEFAULTS } = require("../src/lib.js");
+  const cab = { id: "t", name: "T", type: "diningTable", ...CABINET_DEFAULTS.diningTable };
+  const parts = cabinetParts(cab, { carcassThickness: 18, frontGap: 3 }, [{ id: "front", thickness: 25 }, { id: "carcass", thickness: 18 }]);
+  const by = Object.fromEntries(parts.map((p) => [p.name, p]));
+  assert.deepEqual([by["T · Tabletop"].length, by["T · Tabletop"].width, by["T · Tabletop"].material], [1600, 900, "front"]);
+  assert.deepEqual([by["T · Leg"].length, by["T · Leg"].width, by["T · Leg"].qty], [725, 800, 2]);
+  assert.deepEqual([by["T · Rail"].length, by["T · Rail"].width], [1600 - 100 - 36, 100]);
+  assert.equal(parts.length, 3);
+});
+
+test("desk gets a modesty panel, coffee table a lower shelf, bought legs only the top", () => {
+  const { CABINET_DEFAULTS, cabinetHardware } = require("../src/lib.js");
+  const S = { carcassThickness: 18, frontGap: 3 };
+  const desk = cabinetParts({ id: "d", name: "D", type: "desk", ...CABINET_DEFAULTS.desk }, S, []);
+  assert.ok(desk.some((p) => p.name === "D · Modesty panel" && p.width === 400));
+  const coffee = cabinetParts({ id: "c", name: "C", type: "coffeeTable", ...CABINET_DEFAULTS.coffeeTable }, S, []);
+  assert.ok(coffee.some((p) => p.name === "C · Lower shelf"));
+  const metal = { id: "m", name: "M", type: "diningTable", ...CABINET_DEFAULTS.diningTable, legType: "metal" };
+  assert.deepEqual(cabinetParts(metal, S, []).map((p) => p.name), ["M · Tabletop"]);
+  assert.equal(cabinetHardware(metal, S).tableLegs, 4);
+  assert.equal(cabinetHardware({ ...metal, legType: "frame" }, S).tableFrames, 2);
+});
+
+test("wardrobe: full top, hat shelf, hanging rail in the hardware", () => {
+  const { CABINET_DEFAULTS, cabinetHardware, categoryOf } = require("../src/lib.js");
+  const cab = { id: "w", name: "W", type: "wardrobe", ...CABINET_DEFAULTS.wardrobe };
+  const names = cabinetParts(cab, { carcassThickness: 18, frontGap: 3 }, []).map((p) => p.name);
+  assert.ok(names.includes("W · Top") && names.includes("W · Fixed shelf") && !names.includes("W · Top rail"));
+  const hw = cabinetHardware(cab, { carcassThickness: 18, frontGap: 3 });
+  assert.deepEqual([hw.rails, hw.railLength, hw.hinges], [1, 962, 2 * 5]);
+  assert.equal(categoryOf("tvUnit"), "living");
+  assert.equal(categoryOf("sink"), "kitchen");
+});

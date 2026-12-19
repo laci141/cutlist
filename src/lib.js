@@ -248,7 +248,30 @@
     sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    // furniture templates (sizes: common retail ranges, see docs/furniture.md)
+    diningTable: { width: 1600, height: 750, depth: 900, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    desk: { width: 1400, height: 740, depth: 700, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    coffeeTable: { width: 1100, height: 420, depth: 600, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    wardrobe: { width: 1000, height: 2200, depth: 600, shelves: 0, doors: 2, drawers: 0, rails: 1, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 192, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    dresser: { width: 800, height: 800, depth: 450, shelves: 0, doors: 0, drawers: 4, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    nightstand: { width: 450, height: 450, depth: 400, shelves: 0, doors: 0, drawers: 2, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    bookcase: { width: 800, height: 2000, depth: 300, shelves: 4, doors: 0, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    tvUnit: { width: 1600, height: 350, depth: 400, shelves: 0, doors: 0, drawers: 2, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    shoeCabinet: { width: 800, height: 1000, depth: 350, shelves: 4, doors: 2, drawers: 0, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    box: { width: 600, height: 600, depth: 400, shelves: 1, doors: 1, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
   };
+
+  /** Template groups for the furniture picker. */
+  const CATEGORIES = {
+    kitchen: ["base", "drawer", "sink", "wall", "tall"],
+    tables: ["diningTable", "desk", "coffeeTable"],
+    bedroom: ["wardrobe", "dresser", "nightstand"],
+    living: ["bookcase", "tvUnit"],
+    other: ["shoeCabinet", "box"],
+  };
+  const TABLE_TYPES = CATEGORIES.tables;
+  const LEG_TYPES = ["panel", "metal", "wood", "frame"];
+  const categoryOf = (type) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k].includes(type)) || "other";
 
   /** Standard bar handle hole spacings (32 mm system multiples, plus 96). */
   const HANDLE_SPACINGS = [64, 96, 128, 160, 192, 224, 256, 320];
@@ -373,7 +396,14 @@
       runnerPairs: drawers,
       drawerSystem: drawers && cab.drawerSystem && cab.drawerSystem !== "none" ? cab.drawerSystem : "",
       drawerHeight: cab.drawerHeight || "",
-      shelfPins: 4 * (Number(cab.shelves) || 0),
+      shelfPins: TABLE_TYPES.includes(cab.type) ? 0 : 4 * (Number(cab.shelves) || 0),
+      // wardrobe hanging rails (inner width − 2 mm), bought table legs / U-frames
+      rails: cab.type === "wardrobe" ? Math.max(0, Number(cab.rails) || 0) : 0,
+      railLength: cab.type === "wardrobe" ? Math.max(0, W - 2 * (Number(settings.carcassThickness) || 18) - 2) : 0,
+      tableLegs: TABLE_TYPES.includes(cab.type) && (cab.legType === "metal" || cab.legType === "wood") ? 4 : 0,
+      tableFrames: TABLE_TYPES.includes(cab.type) && cab.legType === "frame" ? 2 : 0,
+      tableLegType: TABLE_TYPES.includes(cab.type) ? cab.legType || "panel" : "",
+      tableLegHeight: TABLE_TYPES.includes(cab.type) ? Math.max(0, (Number(cab.height) || 0) - 18) : 0,
     };
   }
 
@@ -383,6 +413,7 @@
     "Fixed shelf": "fixedShelf", Shelf: "shelf", Back: "back", Door: "door",
     "Drawer front": "drawerFront", "Drawer bottom": "drawerBottom", "Drawer back": "drawerBack",
     "Drawer side": "drawerSide", "Drawer front/back": "drawerInner",
+    Tabletop: "tabletop", Leg: "leg", "Left leg": "legL", "Right leg": "legR", Rail: "rail", "Modesty panel": "modesty", "Lower shelf": "lowerShelf",
   };
 
   const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
@@ -453,6 +484,7 @@
       });
     };
 
+    if (TABLE_TYPES.includes(cab.type)) return tableParts();
     if (mat.sideL === mat.sideR && eb.sideL === eb.sideR) {
       add("Side", H, D, 2, "sideL", BAND_FRONT, true);
     } else {
@@ -466,7 +498,7 @@
     } else {
       add("Top", inner, D, 1, "body", BAND_FRONT, true);
     }
-    if (cab.type === "tall") add("Fixed shelf", inner, D - 20, 1, "shelf", BAND_FRONT, true);
+    if (cab.type === "tall" || cab.type === "wardrobe") add("Fixed shelf", inner, D - 20, 1, "shelf", BAND_FRONT, true);
     // loose shelves: 2 mm play, set back 20 mm from the front edge
     add("Shelf", inner - 2, D - 20, Number(cab.shelves) || 0, "shelf", BAND_FRONT, true);
     add("Back", W - 4, H - 4, 1, "back", BAND_NONE, false);
@@ -489,6 +521,31 @@
       add("Worktop", W, D + 40, 1, "worktop", BAND_FRONT, true);
     }
     return parts;
+
+    /**
+     * Table: top on the "front" board (all edges banded). Panel legs: two
+     * side panels inset 50 mm from the ends and 50 mm front/back, joined by
+     * a rail (dining, 100 mm), a modesty panel (desk, 400 mm) or a lower
+     * shelf (coffee table). Bought legs/frames: only the top is cut.
+     */
+    function tableParts() {
+      const Ht = Number(cab.height) || 0; // total table height
+      const tTop = thick(mat.front);
+      add("Tabletop", W, D, 1, "front", BAND_ALL, true);
+      if ((cab.legType || "panel") !== "panel") return parts;
+      const legH = Ht - tTop;
+      const legD = D - 100;
+      if (mat.sideL === mat.sideR) add("Leg", legH, legD, 2, "sideL", BAND_ALL, true);
+      else {
+        add("Left leg", legH, legD, 1, "sideL", BAND_ALL, true);
+        add("Right leg", legH, legD, 1, "sideR", BAND_ALL, true);
+      }
+      const span = W - 100 - thick(mat.sideL) - thick(mat.sideR);
+      if (cab.type === "diningTable") add("Rail", span, 100, 1, "body", BAND_FRONT, true);
+      else if (cab.type === "desk") add("Modesty panel", span, 400, 1, "body", BAND_FRONT, true);
+      else add("Lower shelf", span, legD, 1, "body", BAND_FRONT, true);
+      return parts;
+    }
   }
 
   // ------------------------------------------------------------ drilling plan
@@ -663,6 +720,10 @@
     expandParts,
     edgeLength,
     cabinetParts,
+    CATEGORIES,
+    TABLE_TYPES,
+    LEG_TYPES,
+    categoryOf,
     drawerBoxParts,
     pickNominalLength,
     DRAWER_SYSTEMS,
