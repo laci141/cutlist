@@ -281,6 +281,9 @@ test("Blum runner screws come from the cabinet profile tables", () => {
   const p = drillPlan({ id: "d", type: "drawer", width: 600, height: 720, depth: 560, shelves: 0, doors: 0, drawers: 3, drawerSystem: "tandembox", drawerHeight: "M", handleType: "bar", handleSpacing: 128 }, DS, []);
   const runner = p.parts.find((x) => x.key === "sideL").holes.filter((h) => h.kind === "runner");
   assert.equal(runner.length, 3 * 4);
+  const ys = [...new Set(runner.map((h) => h.y))];
+  assert.ok(ys.every((y) => y > 0 && y < 720), "runner holes inside the side: " + ys);
+  assert.deepEqual(ys, [(237 + 3) - 1.5 - 33, 2 * 240 - 1.5 - 33, 3 * 240 - 1.5 - 33]);
   const front = p.parts.find((x) => x.key === "drawerFront");
   assert.deepEqual(front.holes.map((h) => [h.x, h.y]), [[234.5, 45], [362.5, 45]]);
 });

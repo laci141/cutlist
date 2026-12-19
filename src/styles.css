@@ -224,6 +224,22 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .lay-cab.active:active { cursor: grabbing; }
 .lay-selbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 @media (max-width: 1100px) { .layout-grid { grid-template-columns: minmax(0, 1fr); } }
+.tick { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid rgba(11, 16, 32, 0.6); color: #fff; font: 900 15px/1 system-ui, sans-serif; cursor: pointer; vertical-align: middle; flex: none; }
+.tick svg { width: 16px; height: 16px; display: block; }
+.tick.ok { background: #16a34a; }
+.tick.no { background: #dc2626; }
+.furn-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.furn-pick label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px; font-size: 13px; background: rgba(255, 255, 255, 0.04); cursor: pointer; }
+.furn-pick label.on { border-color: rgba(56, 189, 248, 0.6); background: rgba(56, 189, 248, 0.15); }
+.mini-thumb svg { width: 26px; height: 24px; display: block; }
+.drill-cab { position: relative; }
+.cab-thumb { position: absolute; top: 12px; right: 14px; width: 64px; height: 58px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.05); padding: 4px; }
+.cab-thumb svg { width: 100%; height: 100%; }
+.drill-cab h2 { display: flex; align-items: center; gap: 8px; padding-right: 84px; min-height: 58px; flex-wrap: wrap; }
+.viewer-pick { position: absolute; left: 12px; top: 60px; max-height: 60%; overflow: auto; padding: 8px 12px; font-size: 13px; min-width: 180px; }
+.viewer-pick summary { cursor: pointer; font-weight: 600; }
+.viewer-pick label { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.viewer-pick label.item { padding-left: 16px; }
 .saved-chip {
   font-size: 13px;
   font-weight: 700;
@@ -295,6 +311,7 @@ select option { background: #151b2e; }
 .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* ------------------------------------------------------------ views */
+.view > * { flex-shrink: 0; }
 .view { display: none; flex-direction: column; gap: 18px; }
 .view.active { display: flex; }
 .view h2 { margin: 0 0 12px; font-size: 18px; }

@@ -233,8 +233,13 @@
     return state.materials.find((m) => m.id === id) || state.materials[0];
   }
 
+  /** All furniture ids that own parts (cabinets + "own" for manual parts). */
+  const allOwnerIds = () => [...(state.parts.length ? ["own"] : []), ...state.cabinets.map((c) => c.id)];
+
   function computePlan() {
-    const parts = allParts();
+    let parts = allParts();
+    // "recalculate" mode: only the picked furniture goes onto the sheets
+    if (state.planRecalc && Array.isArray(state.furnSel)) parts = parts.filter((p) => state.furnSel.includes(ownerIdOf(p)));
     const key = JSON.stringify([parts, state.materials, state.settings]);
     if (planCache.key === key) return planCache.result;
     const byMaterial = state.materials.map((m) => {
@@ -861,7 +866,30 @@
 
   /** Stable key of one cut piece (survives re-layout): board | part | copy | piece. */
   const pieceKey = (matId, p) => `${matId}|${p.partId}|${p.copy}|${p.piece || 1}`;
-  let planFilter = "";
+  /** Furniture picked in the cutting/drilling plan (null = all); "own" = manual parts. */
+  const selOn = (id) => !Array.isArray(state.furnSel) || state.furnSel.includes(id);
+  const ownerIdOf = (part) => (part && part.cabinetId) || "own";
+  /** Round status: green ✓ done, red ✗ not yet (glyph centred in the circle). */
+  const STAT_ICON = { ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>', no: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>' };
+  const statBtn = (on, attrs = "") => `<button type="button" class="tick ${on ? "ok" : "no"}" ${attrs} aria-pressed="${on}">${STAT_ICON[on ? "ok" : "no"]}</button>`;
+
+  /** Multi-select of furniture (shared by the cutting and drilling plans). */
+  function furnPicker(owners) {
+    return `<div class="furn-pick">${owners.map((o) => `<label class="${selOn(o.id) ? "on" : ""}"><input type="checkbox" data-fsel="${esc(o.id)}" ${selOn(o.id) ? "checked" : ""}>${o.thumb || `<i class="dot" style="background:hsl(${hue(o.id)},62%,56%)"></i>`}${esc(o.name)}</label>`).join("")}
+      <button type="button" class="btn" data-fsel-all>${t("plan.all")}</button><button type="button" class="btn" data-fsel-none>${t("sel.none")}</button></div>`;
+  }
+  function bindFurnPicker(el, allIds) {
+    el.querySelectorAll("[data-fsel]").forEach((cb) => cb.addEventListener("change", () => {
+      const cur = Array.isArray(state.furnSel) ? state.furnSel.slice() : allIds.slice();
+      const id = cb.dataset.fsel;
+      state.furnSel = cb.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
+      if (state.furnSel.length === allIds.length) state.furnSel = null;
+      commit();
+    }));
+    el.querySelector("[data-fsel-all]")?.addEventListener("click", () => { state.furnSel = null; commit(); });
+    el.querySelector("[data-fsel-none]")?.addEventListener("click", () => { state.furnSel = []; commit(); });
+  }
+  const miniThumb = (c) => `<span class="mini-thumb">${cabinetSketch(c)}</span>`;
 
   /** Which cabinet a part belongs to ("" = own parts) and its display name. */
   function ownerOf(part) {
@@ -894,7 +922,7 @@
       <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="url(#hatch)" stroke="rgba(34,197,94,.55)" stroke-width="${stroke}" stroke-dasharray="${stroke * 4}"><title>${esc(t("plan.offcutTitle", { w: fmt(r.w), h: fmt(r.h) }))}</title></rect>`).join("");
     const parts = numbered.map((p) => {
       const isDone = Boolean(done[p.key]);
-      const dim = planFilter && p.owner.id !== planFilter;
+      const dim = !selOn(p.owner.id);
       const fs = Math.max(18, Math.min(p.w / 9, p.h / 3.4, 60));
       const badge = Math.max(26, Math.min(p.w / 4.2, p.h / 2.6, 56));
       const lines = [];
@@ -911,7 +939,9 @@
           ${text}
           <rect x="${p.x + stroke * 2}" y="${p.y + stroke * 2}" width="${badge * 1.9}" height="${badge}" rx="${badge / 4}" fill="rgba(11,16,32,.78)"/>
           <text x="${p.x + stroke * 2 + badge * 0.95}" y="${p.y + stroke * 2 + badge * 0.74}" font-size="${badge * 0.62}" text-anchor="middle" fill="#fff" font-weight="800">${p.label.split("-")[1]}</text>
-          ${isDone ? `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="rgba(15,20,30,.62)"/><path d="M${p.x + p.w / 2 - badge * 0.7} ${p.y + p.h / 2} l${badge * 0.5} ${badge * 0.5} l${badge} -${badge}" stroke="#86efac" stroke-width="${badge * 0.22}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+          ${isDone ? `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="rgba(15,20,30,.45)"/>` : ""}
+          <g class="pstat"><circle cx="${p.x + stroke * 2 + badge * 2.5}" cy="${p.y + stroke * 2 + badge / 2}" r="${badge * 0.52}" fill="${isDone ? "#16a34a" : "#dc2626"}" stroke="#0b1020" stroke-width="${badge * 0.1}"/>
+          <text x="${p.x + stroke * 2 + badge * 2.5}" y="${p.y + stroke * 2 + badge / 2}" font-size="${badge * 0.62}" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="900">${isDone ? "✓" : "✗"}</text></g>
           <title>${esc(p.label)} · ${esc(p.owner.name)} · ${esc(p.short)} (${p.copy}/${p.qty}) ${fmt(p.w)} × ${fmt(p.h)} mm${p.rotated ? ", " + t("plan.rotated") : ""}</title>
         </g>`;
     }).join("");
@@ -931,11 +961,11 @@
       <div class="table-wrap legend"><table>
         <thead><tr><th>#</th><th>${t("hw.cabinet")}</th><th>${t("f.part")}</th><th class="num">${t("info.size")}</th><th class="num">${t("info.copy")}</th><th>${t("plan.cut")}</th></tr></thead>
         <tbody>${numbered.map((p) => `
-          <tr data-key="${esc(p.key)}" data-owner="${esc(p.owner.id)}" class="${done[p.key] ? "done" : ""}${planFilter && p.owner.id !== planFilter ? " dim" : ""}">
+          <tr data-key="${esc(p.key)}" data-owner="${esc(p.owner.id)}" class="${done[p.key] ? "done" : ""}${selOn(p.owner.id) ? "" : " dim"}">
             <td><span class="pill" style="background:hsla(${hue(p.owner.id)},62%,56%,.7)">${p.label.split("-")[1]}</span></td>
             <td>${esc(p.owner.name)}</td><td>${esc(p.short)}</td>
             <td class="num">${fmt(p.w)} × ${fmt(p.h)}</td><td class="num">${p.copy}/${p.qty}</td>
-            <td><input type="checkbox" data-tick ${done[p.key] ? "checked" : ""} aria-label="${esc(t("plan.cut"))} ${esc(p.label)}"></td>
+            <td>${statBtn(Boolean(done[p.key]), `data-tick aria-label="${esc(t("plan.cut"))} ${esc(p.label)}"`)}</td>
           </tr>`).join("")}</tbody>
       </table></div>`;
   }
@@ -976,7 +1006,8 @@
     const doneCount = allNumbered.filter((p) => done[p.key]).length;
     const owners = [];
     for (const p of allNumbered) if (!owners.some((o) => o.id === p.owner.id)) owners.push(p.owner);
-    if (planFilter && !owners.some((o) => o.id === planFilter)) planFilter = "";
+    // picker lists every furniture (also those left out in recalculate mode)
+    const pickOwners = allOwnerIds().map((id) => { const c = state.cabinets.find((x) => x.id === id); return c ? { id, name: c.name, thumb: miniThumb(c) } : { id: "own", name: t("parts.yours") }; });
 
     el.innerHTML = `
       <div class="print-only"><h1>${esc(t("plan.printTitle", { name: state.name }))}</h1><p>${t("plan.printMeta", { kerf: state.settings.kerf, trim: state.settings.trim, date: new Date().toLocaleDateString(I18n.locale()) })}</p></div>
@@ -991,8 +1022,8 @@
       </div>
       <div class="glass-panel no-print filter-bar">
         <span class="muted">${t("plan.showCabinet")}</span>
-        <button type="button" class="chip${planFilter ? "" : " on"}" data-filter="">${t("plan.all")}</button>
-        ${owners.map((o) => `<button type="button" class="chip${planFilter === o.id ? " on" : ""}" data-filter="${esc(o.id)}"><i style="background:hsl(${hue(o.id)},62%,56%)"></i>${esc(o.name)}</button>`).join("")}
+        ${furnPicker(pickOwners)}
+        <label class="check" title="${esc(t("sel.recalcHint"))}"><input type="checkbox" data-recalc ${state.planRecalc ? "checked" : ""}> ${t("sel.recalc")}</label>
         <button type="button" class="btn" data-reset-cut style="margin-left:auto">${t("plan.resetCut")}</button>
       </div>
       ${sheetData.map(({ g, sheets: list }) => `
@@ -1031,8 +1062,9 @@
       g.addEventListener("mouseenter", () => el.querySelectorAll(`.part[data-part="${CSS.escape(g.dataset.part)}"]`).forEach((x) => x.classList.add("same")));
       g.addEventListener("mouseleave", () => el.querySelectorAll(".part.same").forEach((x) => x.classList.remove("same")));
     });
-    el.querySelectorAll("[data-tick]").forEach((cb) => cb.addEventListener("change", () => toggle(cb.closest("tr").dataset.key)));
-    el.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => { planFilter = b.dataset.filter; render(); }));
+    el.querySelectorAll("[data-tick]").forEach((cb) => cb.addEventListener("click", () => toggle(cb.closest("tr").dataset.key)));
+    bindFurnPicker(el, allOwnerIds());
+    el.querySelector("[data-recalc]").addEventListener("change", (e) => { state.planRecalc = e.target.checked; commit(); });
     el.querySelectorAll("[data-cutter]").forEach((inp) => inp.addEventListener("change", () => {
       state.cutters = { ...(state.cutters || {}), [inp.dataset.cutter]: inp.value.trim() };
       commit();
@@ -1593,7 +1625,7 @@
         runs: run ? lay.runs.map((r) => ({ ...r, top: floorTop(r.wall), thickness: thickOf("worktop") })) : [],
       },
       worktopBoard: { id: topBoard.id, name: topBoard.name, color: boardColor(topBoard), grain: Boolean(topBoard.grain) },
-      cabinets: state.cabinets.map((c) => {
+      cabinets: state.cabinets.filter((c) => !(state.hide3d || []).includes(c.id)).map((c) => {
         const roles = Cutlist.cabinetRoles(c);
         const boards = {};
         const thick = {};
@@ -1657,10 +1689,26 @@
           ${b("shot", t("v3.shot"))}${b("full", t("v3.full"))}
         </div>
         <div class="viewer-info glass-panel" id="viewerInfo" hidden></div>
+        <details class="viewer-pick glass-panel" ${state.pick3dOpen ? "open" : ""}><summary>${t("sel.show3d")} (${state.cabinets.length - (state.hide3d || []).filter((id) => state.cabinets.some((c) => c.id === id)).length}/${state.cabinets.length})</summary>
+          ${Object.keys(Cutlist.CATEGORIES).filter((k) => state.cabinets.some((c) => Cutlist.categoryOf(c.type) === k)).map((k) => {
+            const list = state.cabinets.filter((c) => Cutlist.categoryOf(c.type) === k);
+            const allOn = list.every((c) => !(state.hide3d || []).includes(c.id));
+            return `<label class="cat"><input type="checkbox" data-h3cat="${k}" ${allOn ? "checked" : ""}> ${t("cat." + k)}</label>${list.map((c) => `<label class="item"><input type="checkbox" data-h3="${esc(c.id)}" ${(state.hide3d || []).includes(c.id) ? "" : "checked"}> ${esc(c.name)}</label>`).join("")}`;
+          }).join("")}
+        </details>
         <div class="viewer-hint">${t("v3.hint")}</div>
         <div class="viewer-loading" id="viewerLoading">${t("v3.loading")}</div>
       </div>`;
     const wrap = $("#viewerWrap", el);
+    const pick = el.querySelector(".viewer-pick");
+    pick.addEventListener("toggle", () => { state.pick3dOpen = pick.open; });
+    pick.addEventListener("change", (e) => {
+      const hide = new Set(state.hide3d || []);
+      if (e.target.dataset.h3) { if (e.target.checked) hide.delete(e.target.dataset.h3); else hide.add(e.target.dataset.h3); }
+      if (e.target.dataset.h3cat) for (const c of state.cabinets.filter((x) => Cutlist.categoryOf(x.type) === e.target.dataset.h3cat)) { if (e.target.checked) hide.delete(c.id); else hide.add(c.id); }
+      state.hide3d = [...hide];
+      commit();
+    });
     const info = $("#viewerInfo", el);
     const start = async () => {
       try {
@@ -2008,8 +2056,9 @@
     }
     const s = state.settings;
     const plans = drillPlans();
-    if (drillFilter && !plans.some((x) => x.cab.id === drillFilter)) drillFilter = "";
-    const shown = plans.filter((x) => !drillFilter || x.cab.id === drillFilter);
+    const shown = plans.filter((x) => selOn(x.cab.id));
+    const ddone = state.drillDone || {};
+    const dkey = (x, p) => `${x.cab.id}|${p.key}|${p.copy || 1}`;
     const hingePreset = [100, 80].includes(num(s.hingeOffset, 100)) ? String(num(s.hingeOffset, 100)) : "custom";
     const anyRunner = shown.some((x) => x.plan.parts.some((p) => p.holes.some((h) => h.kind === "runner")));
     el.innerHTML = `
@@ -2020,8 +2069,7 @@
             <button class="btn primary" type="button" data-drill="dxf">${t("dr.dxf")}</button>
           </span></div>
         <div class="filter-bar" style="padding:0">
-          <button type="button" class="chip${drillFilter ? "" : " on"}" data-dfilter="">${t("plan.all")}</button>
-          ${plans.map((x) => `<button type="button" class="chip${drillFilter === x.cab.id ? " on" : ""}" data-dfilter="${esc(x.cab.id)}">${esc(x.name)}</button>`).join("")}
+          ${furnPicker(plans.map((x) => ({ id: x.cab.id, name: x.name, thumb: miniThumb(x.cab) })))}
         </div>
         <form class="grid cols-4" id="drillForm" style="margin-top:14px">
           <label class="field">${t("dr.hingeOffset")}<select name="hingePreset"><option value="100" ${hingePreset === "100" ? "selected" : ""}>100 mm</option><option value="80" ${hingePreset === "80" ? "selected" : ""}>80 mm</option><option value="custom" ${hingePreset === "custom" ? "selected" : ""}>${t("dr.custom")}</option></select></label>
@@ -2038,16 +2086,30 @@
       <div class="print-only"><h1>${esc(state.name)}: ${esc(t("nav.drill"))}</h1></div>
       ${shown.map((x) => `
         <div class="glass-panel drill-cab">
-          <h2>${esc(x.name)} <span class="muted" style="font-size:13px;font-weight:400">${esc(cabType(x.cab.type))} · ${fmt(x.cab.width)} × ${fmt(Cutlist.cabinetHeights(x.cab).carcass)} × ${fmt(x.cab.depth)} mm</span></h2>
+          <div class="cab-thumb">${cabinetSketch(x.cab)}</div>
+          <h2>${(() => { const ps = x.plan.parts; const ok = ps.length > 0 && ps.every((p) => ddone[dkey(x, p)]); return statBtn(ok, `data-dall="${esc(x.cab.id)}"`) + ` <span class="muted small">${ps.filter((p) => ddone[dkey(x, p)]).length}/${ps.length}</span> `; })()}${esc(x.name)} <span class="muted" style="font-size:13px;font-weight:400">${esc(cabType(x.cab.type))} · ${fmt(x.cab.width)} × ${fmt(Cutlist.cabinetHeights(x.cab).carcass)} × ${fmt(x.cab.depth)} mm</span></h2>
           ${x.plan.parts.length ? `<div class="drill-grid">${x.plan.parts.map((p) => `
             <div class="drill-card">
-              <header><b>${p.label ? `<span class="pill" style="background:#334155">${esc(p.label.split("-").join("-"))}</span> ` : ""}${esc(t("pn." + p.key))}${p.copy ? ` ${p.copy}` : ""}</b><span class="muted">${fmt(p.h, 1)} × ${fmt(p.w, 1)} · ${t("dr.inside")}</span></header>
+              <header><b>${statBtn(Boolean(ddone[dkey(x, p)]), `data-dpart="${esc(dkey(x, p))}"`)} ${p.label ? `<span class="pill" style="background:#334155">${esc(p.label.split("-").join("-"))}</span> ` : ""}${esc(t("pn." + p.key))}${p.copy ? ` ${p.copy}` : ""}</b><span class="muted">${fmt(p.h, 1)} × ${fmt(p.w, 1)} · ${t("dr.inside")}</span></header>
               ${drillSvg(p)}
               ${drillTable(p)}
             </div>`).join("")}</div>` : `<p class="muted">${t("dr.noHoles")}</p>`}
         </div>`).join("")}`;
 
-    el.querySelectorAll("[data-dfilter]").forEach((b) => b.addEventListener("click", () => { drillFilter = b.dataset.dfilter; render(); }));
+    bindFurnPicker(el, plans.map((x) => x.cab.id));
+    el.querySelectorAll("[data-dpart]").forEach((b) => b.addEventListener("click", () => {
+      state.drillDone = { ...(state.drillDone || {}) };
+      if (state.drillDone[b.dataset.dpart]) delete state.drillDone[b.dataset.dpart]; else state.drillDone[b.dataset.dpart] = true;
+      commit();
+    }));
+    el.querySelectorAll("[data-dall]").forEach((b) => b.addEventListener("click", () => {
+      const x = plans.find((q) => q.cab.id === b.dataset.dall);
+      const keys = x.plan.parts.map((p) => dkey(x, p));
+      const all = keys.every((k) => ddone[k]);
+      state.drillDone = { ...(state.drillDone || {}) };
+      for (const k of keys) { if (all) delete state.drillDone[k]; else state.drillDone[k] = true; }
+      commit();
+    }));
     $("#drillForm", el).addEventListener("change", (e) => {
       const { name, value } = e.target;
       if (name === "hingePreset") {
