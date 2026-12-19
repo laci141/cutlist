@@ -259,7 +259,7 @@
 
   // stable keys for translating generated part names in the UI
   const PART_KEYS = {
-    Side: "side", Bottom: "bottom", "Top rail": "topRail", Top: "top",
+    Side: "side", "Left side": "sideL", "Right side": "sideR", Worktop: "worktop", Bottom: "bottom", "Top rail": "topRail", Top: "top",
     "Fixed shelf": "fixedShelf", Shelf: "shelf", Back: "back", Door: "door",
     "Drawer front": "drawerFront",
   };
@@ -275,16 +275,48 @@
    * covers them), the back is a thin panel applied to the rear, fronts are
    * full overlay with a uniform gap.
    */
-  function cabinetParts(cab, settings) {
-    const t = Number(settings.carcassThickness) || 18;
+  /** Material roles of a cabinet and their fallback board ids (older projects). */
+  const ROLE_DEFAULTS = {
+    sideL: "carcass", sideR: "carcass", body: "carcass", shelf: "carcass",
+    back: "back", front: "front", worktop: "worktop",
+  };
+  const EDGE_DEFAULTS = {
+    sideL: "eb-white", sideR: "eb-white", body: "eb-white", shelf: "eb-white",
+    front: "eb-decor", worktop: "eb-decor",
+  };
+  const FLOOR_TYPES = ["base", "drawer", "sink"];
+
+  /** Board and edge band id per role, with fallbacks for cabinets saved before roles existed. */
+  function cabinetRoles(cab) {
+    return {
+      materials: { ...ROLE_DEFAULTS, ...(cab.materials || {}) },
+      edges: { ...EDGE_DEFAULTS, ...(cab.edges || {}) },
+    };
+  }
+
+  /**
+   * Generates parts for one frameless (European style) cabinet.
+   * Construction: sides run full height, bottom/top sit between the sides,
+   * base units get two 100 mm top rails instead of a full top (worktop
+   * covers them), the back is a thin panel applied to the rear, fronts are
+   * full overlay with a uniform gap. Each role (left/right side, body,
+   * shelves, back, fronts, worktop) can use its own board; the inner width
+   * comes from the real side thicknesses. materials: board list ({id, thickness}).
+   */
+  function cabinetParts(cab, settings, materials) {
+    const fallback = Number(settings.carcassThickness) || 18;
+    const byId = {};
+    for (const m of materials || []) byId[m.id] = m;
+    const { materials: mat, edges: eb } = cabinetRoles(cab);
+    const thick = (id) => (byId[id] && Number(byId[id].thickness) > 0 ? Number(byId[id].thickness) : fallback);
     const gap = Number(settings.frontGap) || 3;
     const W = Number(cab.width);
     const H = cabinetHeights(cab).carcass;
     const D = Number(cab.depth);
-    const inner = W - 2 * t;
+    const inner = W - thick(mat.sideL) - thick(mat.sideR);
     const label = cab.name || cab.type;
     const parts = [];
-    const add = (name, length, width, qty, material, edges, grain) => {
+    const add = (name, length, width, qty, role, edges, grain) => {
       if (qty <= 0 || length <= 0 || width <= 0) return;
       parts.push({
         name: `${label} · ${name}`,
@@ -292,24 +324,30 @@
         length: Math.round(length * 10) / 10,
         width: Math.round(width * 10) / 10,
         qty,
-        material,
+        material: mat[role],
+        edgeBand: role === "back" ? "" : eb[role],
         edges: { ...edges },
         grain: Boolean(grain),
         cabinetId: cab.id,
       });
     };
 
-    add("Side", H, D, 2, "carcass", BAND_FRONT, true);
-    add("Bottom", inner, D, 1, "carcass", BAND_FRONT, true);
-    if (cab.type === "base" || cab.type === "drawer" || cab.type === "sink") {
-      // sink bases keep the rails, the sink cut-out is in the worktop only
-      add("Top rail", inner, 100, 2, "carcass", BAND_FRONT, true);
+    if (mat.sideL === mat.sideR && eb.sideL === eb.sideR) {
+      add("Side", H, D, 2, "sideL", BAND_FRONT, true);
     } else {
-      add("Top", inner, D, 1, "carcass", BAND_FRONT, true);
+      add("Left side", H, D, 1, "sideL", BAND_FRONT, true);
+      add("Right side", H, D, 1, "sideR", BAND_FRONT, true);
     }
-    if (cab.type === "tall") add("Fixed shelf", inner, D - 20, 1, "carcass", BAND_FRONT, true);
+    add("Bottom", inner, D, 1, "body", BAND_FRONT, true);
+    if (FLOOR_TYPES.includes(cab.type)) {
+      // sink bases keep the rails, the sink cut-out is in the worktop only
+      add("Top rail", inner, 100, 2, "body", BAND_FRONT, true);
+    } else {
+      add("Top", inner, D, 1, "body", BAND_FRONT, true);
+    }
+    if (cab.type === "tall") add("Fixed shelf", inner, D - 20, 1, "shelf", BAND_FRONT, true);
     // loose shelves: 2 mm play, set back 20 mm from the front edge
-    add("Shelf", inner - 2, D - 20, Number(cab.shelves) || 0, "carcass", BAND_FRONT, true);
+    add("Shelf", inner - 2, D - 20, Number(cab.shelves) || 0, "shelf", BAND_FRONT, true);
     add("Back", W - 4, H - 4, 1, "back", BAND_NONE, false);
 
     const doors = Number(cab.doors) || 0;
@@ -320,6 +358,10 @@
     if (drawers > 0) {
       add("Drawer front", W - gap, (H - gap * drawers) / drawers, drawers, "front", BAND_ALL, true);
     }
+    // worktop per floor cabinet: cabinet width, 40 mm front overhang, front edge banded
+    if (cab.worktop && FLOOR_TYPES.includes(cab.type)) {
+      add("Worktop", W, D + 40, 1, "worktop", BAND_FRONT, true);
+    }
     return parts;
   }
 
@@ -328,6 +370,10 @@
     expandParts,
     edgeLength,
     cabinetParts,
+    cabinetRoles,
+    ROLE_DEFAULTS,
+    EDGE_DEFAULTS,
+    FLOOR_TYPES,
     cabinetHeights,
     cabinetHardware,
     hingesPerDoor,
