@@ -8,7 +8,7 @@
   const STORE_LANG = "cutlist.lang.v1";
 
   const t = I18n.t;
-  const VIEWS = ["plan", "parts", "kitchen", "hardware", "materials", "edging", "projects"];
+  const VIEWS = ["plan", "parts", "kitchen", "view3d", "hardware", "materials", "edging", "projects"];
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = ["base", "drawer", "sink", "wall", "tall"];
   const cabType = (k) => t("cab.type." + k);
@@ -1114,6 +1114,7 @@
           <span class="muted">${t("kit.meta", { n: state.cabinets.length, floor: fmt(runLength), wall: fmt(wallLength) })}</span>
           <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
             ${state.cabinets.length ? "" : `<button class="btn" type="button" data-action="demo">${t("btn.loadDemo")}</button>`}
+            ${state.cabinets.length ? `<button class="btn" type="button" data-view="view3d"><svg><use href="#i-cube"/></svg>${t("kit.open3d")}</button>` : ""}
             <button class="btn primary" type="button" data-action="add-cabinet"><svg><use href="#i-plus"/></svg>${t("btn.addCabinet")}</button>
           </span></div>
         <p class="hint" style="margin-top:0">${t("kit.hint", { t: state.settings.carcassThickness, g: state.settings.frontGap })}</p>
@@ -1160,7 +1161,7 @@
         <div class="material-head"><h2>${t("mat.boards")}</h2><span class="muted">${t("mat.grainHint")}</span>
           <button class="btn" type="button" data-add-mat style="margin-left:auto"><svg><use href="#i-plus"/></svg>${t("btn.addBoard")}</button></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.thickness")}</th><th>${t("f.grain")}</th><th class="num">${t("f.pricePerSheet")}</th><th class="num">${t("f.trim")}</th><th></th></tr></thead>
+          <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.thickness")}</th><th>${t("f.grain")}</th><th class="num">${t("f.pricePerSheet")}</th><th class="num">${t("f.trim")}</th><th>${t("f.color")}</th><th></th></tr></thead>
           <tbody>${state.materials.map((m) => `
             <tr data-id="${esc(m.id)}">
               <td><input class="name" data-f="name" value="${esc(matName(m))}" aria-label="${esc(t("f.name"))}"></td>
@@ -1170,6 +1171,7 @@
               <td><input type="checkbox" data-f="grain" ${m.grain ? "checked" : ""} aria-label="${esc(t("f.grain"))}"></td>
               <td><input data-f="price" inputmode="decimal" value="${m.price}" aria-label="${esc(t("f.pricePerSheet"))}"></td>
               <td><input data-f="trim" inputmode="decimal" value="${m.trim ?? ""}" placeholder="${esc(String(state.settings.trim))}" aria-label="${esc(t("f.trim"))}" style="min-width:64px"></td>
+              <td><input type="color" data-f="color" value="${esc(boardColor(m))}" aria-label="${esc(t("f.color"))}" class="color-in"></td>
               <td>${["carcass", "front", "back"].includes(m.id) ? "" : `<button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: matName(m) }))}"><svg><use href="#i-close"/></svg></button>`}</td>
             </tr>`).join("")}</tbody>
         </table></div>
@@ -1212,6 +1214,7 @@
         const f = e.target.dataset.f;
         if (f === "grain") m.grain = e.target.checked;
         else if (f === "name") m.name = e.target.value;
+        else if (f === "color") m.color = e.target.value;
         else if (f === "trim") m.trim = e.target.value.trim() === "" ? undefined : Math.max(0, num(e.target.value));
         else if (f) m[f] = Math.max(0, num(e.target.value));
         // the carcass board drives the cabinet construction thickness
@@ -1469,6 +1472,162 @@
     return Object.entries(groups).map(([note, n]) => [t("hw.runners"), n, note]);
   }
 
+  // ------------------------------------------------------------------ 3D view
+
+  /** Default display colour of a board (used until the user picks one). */
+  function boardColor(m) {
+    if (m.color) return m.color;
+    const n = String(m.name || "").toLowerCase();
+    if (/worktop|munkalap|blat|arbeitsplatte/.test(n)) return "#8a6a4a";
+    if (/hdf/.test(n)) return "#d8d0c2";
+    if (/mdf/.test(n)) return "#e6e1d8";
+    return m.grain ? "#c49a6c" : "#f2f0eb";
+  }
+
+  /** Cut-plan labels per cabinet part: cabinetId -> partKey -> [label per copy]. */
+  function cutLabels() {
+    const plan = computePlan();
+    const partsById = Object.fromEntries(plan.parts.map((p) => [p.id, p]));
+    const map = {};
+    let no = 0;
+    for (const g of plan.byMaterial) {
+      if (!g.result) continue;
+      for (const s of g.result.sheets) {
+        no += 1;
+        for (const p of numberSheet(s, no, partsById, g.material.id)) {
+          const part = partsById[p.partId];
+          if (!part || !part.cabinetId || (p.piece && p.piece > 1)) continue;
+          const byKey = (map[part.cabinetId] = map[part.cabinetId] || {});
+          (byKey[part.partKey] = byKey[part.partKey] || [])[p.copy - 1] = p.label;
+        }
+      }
+    }
+    return map;
+  }
+
+  /** Everything the 3D viewer needs, resolved from the project. */
+  function kitchenModel() {
+    const labels = cutLabels();
+    return {
+      cabinets: state.cabinets.map((c) => {
+        const roles = Cutlist.cabinetRoles(c);
+        const boards = {};
+        const thick = {};
+        for (const r of BOARD_ROLES) {
+          const m = materialById(roles.materials[r]) || {};
+          boards[r] = { id: m.id, name: m.name, color: boardColor(m), grain: Boolean(m.grain) };
+          thick[r] = thickOf(roles.materials[r]);
+        }
+        const h = Cutlist.cabinetHeights(c);
+        const box = Cutlist.drawerBoxParts(c, innerWidth(c), partSettings());
+        const floor = Cutlist.FLOOR_TYPES.includes(c.type);
+        return {
+          id: c.id, name: c.name, type: c.type,
+          width: num(c.width), depth: num(c.depth), height: h.carcass, legs: h.legs,
+          shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers),
+          handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
+          worktop: Boolean(c.worktop) && floor, floor, gap: num(state.settings.frontGap, 3),
+          nl: box.nl, boards, thick, labels: labels[c.id] || {},
+          sameSides: roles.materials.sideL === roles.materials.sideR && roles.edges.sideL === roles.edges.sideR,
+        };
+      }),
+    };
+  }
+
+  let viewer = null;
+  let viewerKey = "";
+  let viewerModule = null;
+
+  function disposeViewer() {
+    if (viewer) { viewer.dispose(); viewer = null; viewerKey = ""; }
+  }
+
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function toggleFullscreen(el) {
+    if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+  }
+
+  function renderView3d() {
+    const el = $("#view-view3d");
+    if (!state.cabinets.length) {
+      disposeViewer();
+      el.innerHTML = `<div class="glass-panel empty"><h2>${t("nav.view3d")}</h2><p>${t("v3.empty")}</p>
+        <p style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn primary" type="button" data-action="add-cabinet">${t("btn.addCabinet")}</button><button class="btn" type="button" data-action="demo">${t("btn.loadDemo")}</button></p></div>`;
+      return;
+    }
+    const model = kitchenModel();
+    const key = JSON.stringify(model) + I18n.lang();
+    if (viewer && key === viewerKey && $("#viewer3d", el)) return;
+    disposeViewer();
+    const b = (act, label, icon = "") => `<button type="button" class="vbtn" data-v3="${act}">${icon}${esc(label)}</button>`;
+    el.innerHTML = `
+      <div class="glass-panel viewer-wrap" id="viewerWrap">
+        <div class="viewer" id="viewer3d"></div>
+        <div class="viewer-bar">
+          ${b("open", t("v3.open"))}${b("explode", t("v3.explode"))}${b("xray", t("v3.xray"))}${b("labels", t("v3.labels"))}${b("auto", t("v3.auto"))}
+          <span class="vsep"></span>
+          ${b("iso", t("v3.iso"))}${b("front", t("v3.front"))}${b("side", t("v3.side"))}${b("top", t("v3.top"))}
+          <span class="vsep"></span>
+          ${b("shot", t("v3.shot"))}${b("full", t("v3.full"))}
+        </div>
+        <div class="viewer-info glass-panel" id="viewerInfo" hidden></div>
+        <div class="viewer-hint">${t("v3.hint")}</div>
+        <div class="viewer-loading" id="viewerLoading">${t("v3.loading")}</div>
+      </div>`;
+    const wrap = $("#viewerWrap", el);
+    const info = $("#viewerInfo", el);
+    const start = async () => {
+      try {
+        viewerModule = viewerModule || (await import("./view3d.js"));
+        if (view !== "view3d" || !$("#viewer3d", el)) return;
+        viewer = viewerModule.createViewer($("#viewer3d", el), model, {
+          onPick(cab) {
+            if (!cab) { info.hidden = true; return; }
+            info.hidden = false;
+            info.innerHTML = `<b>${esc(cab.name)}</b><div class="muted">${esc(cabType(cab.type))} · ${fmt(cab.width)} × ${fmt(cab.height)} × ${fmt(cab.depth)} mm</div>
+              <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" type="button" data-v3edit>${t("v3.edit")}</button><button class="icon-btn" type="button" data-v3close aria-label="${esc(t("btn.close"))}"><svg><use href="#i-close"/></svg></button></div>`;
+            info.querySelector("[data-v3close]").onclick = () => { info.hidden = true; viewer && viewer.clearPick(); };
+            info.querySelector("[data-v3edit]").onclick = async () => {
+              if (fsElement()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+              const real = state.cabinets.find((x) => x.id === cab.id);
+              if (real) cabinetDialog(real);
+            };
+          },
+        });
+        viewerKey = key;
+        $("#viewerLoading", el).remove();
+      } catch (err) {
+        $("#viewerLoading", el).textContent = t("v3.noWebgl") + " (" + err.message + ")";
+      }
+    };
+    start();
+    el.querySelector(".viewer-bar").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-v3]");
+      if (!btn) return;
+      const a = btn.dataset.v3;
+      if (a === "full") { toggleFullscreen(wrap); return; }
+      if (!viewer) return;
+      if (a === "open") { const on = viewer.toggleOpen(); btn.classList.toggle("on", on); btn.textContent = t(on ? "v3.close" : "v3.open"); el.querySelector('[data-v3="explode"]').classList.remove("on"); }
+      else if (a === "explode") { const on = viewer.toggleExplode(); btn.classList.toggle("on", on); if (on) { const ob = el.querySelector('[data-v3="open"]'); ob.classList.remove("on"); ob.textContent = t("v3.open"); } }
+      else if (a === "xray") btn.classList.toggle("on", viewer.toggleXray());
+      else if (a === "labels") btn.classList.toggle("on", !viewer.toggleLabels());
+      else if (a === "auto") btn.classList.toggle("on", viewer.toggleAuto());
+      else if (a === "shot") {
+        const link = document.createElement("a");
+        link.href = viewer.screenshot();
+        link.download = `${slug(state.name)}-3d.png`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        toast(t("exp.downloaded", { name: link.download }));
+      } else viewer.view(a);
+    });
+    const onFs = () => { const b2 = el.querySelector('[data-v3="full"]'); if (b2) b2.textContent = t(fsElement() ? "v3.exitFull" : "v3.full"); };
+    document.onfullscreenchange = onFs;
+    document.onwebkitfullscreenchange = onFs;
+  }
+
   function renderHardware() {
     const el = $("#view-hardware");
     if (!state.cabinets.length) {
@@ -1528,7 +1687,8 @@
     const em = edgeTotals(plan.parts).meters;
     $("#badge-edging").textContent = em ? `${fmt(em)} m` : "";
 
-    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware })[view]();
+    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware, view3d: renderView3d })[view]();
+    if (view !== "view3d") disposeViewer();
   }
 
   // ------------------------------------------------------------------ events
@@ -1569,7 +1729,7 @@
     else if (e.key === "k" || e.key === "K") { e.preventDefault(); cabinetDialog(); }
     else if (e.key === "?") helpDialog();
     else if (e.key === "[") isMobile() ? setDrawer(!app.classList.contains("drawer-open")) : setCollapsed(!app.classList.contains("collapsed"));
-    else if (/^[1-7]$/.test(e.key)) go(views[Number(e.key) - 1]);
+    else if (/^[1-8]$/.test(e.key)) go(views[Number(e.key) - 1]);
   });
 
   /** Static texts in index.html: data-i18n (text), data-i18n-title, data-i18n-aria. */

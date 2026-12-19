@@ -19,6 +19,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Handles**: none, knob (1 hole) or bar handle (2 holes) with standard hole spacing (64–320 mm).
 - **Hardware list**: legs, hinges (by door height), handles, drill holes, drawer runners, shelf pins: totals and per cabinet.
 - **Save feedback**: a "Saved ✓" badge flashes in the top bar after every change.
+- **3D view**: the whole kitchen in 3D with real panel thicknesses and board colours (wood texture on grained boards): rotate, zoom, pan, open doors and drawers (animated), exploded view with the cut-plan number on every panel, x-ray, labels, front/side/top/3D cameras, auto-rotate, PNG screenshot and full screen. Click a cabinet to select and edit it. Built on three.js (MIT), loaded only when the view is opened.
 - **Workshop marking**: every piece has a number (sheet-piece, e.g. 2-07) and the colour of its cabinet; a legend under each sheet lists number, cabinet, part, size and copy. Click a piece or tick its row to mark it as cut (progress per sheet and total), filter the plan by cabinet, hover to see all copies, and write who cuts each sheet. Marks and names are saved and exported to Excel.
 - **Reusable offcuts**: offcuts above a minimum size are highlighted, so you can label and keep them.
 - **Edge banding**: totals per board and per part, with an extra trimming allowance and an optional price.
@@ -58,6 +59,10 @@ Cloudflare Pages is connected to this GitHub repository (Git integration),
 like the other projects: every push to `main` is deployed automatically.
 No build step: framework preset *None*, build command empty, output directory
 empty (repository root). GitHub Actions only runs the tests.
+
+## Third-party
+
+`src/vendor/three-bundle.js`: [three.js](https://threejs.org) r187 with OrbitControls and RoomEnvironment, MIT License, © 2010–2026 three.js authors (licence header kept in the file).
 
 ## License
 

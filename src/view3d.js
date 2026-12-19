@@ -1,0 +1,441 @@
+/*
+ * cutlist 3D viewer: builds the kitchen from cabinet data with real panel
+ * thicknesses, soft studio lighting and shadows. Orbit / zoom / pan, door and
+ * drawer opening animation, x-ray, dimension labels, camera presets,
+ * auto-rotate, screenshot and fullscreen. Loaded on demand (three.js bundle).
+ */
+import * as THREE from "./vendor/three-bundle.js";
+
+const MM = 0.001; // scene units are metres
+const WALL_BOTTOM = 1450; // assumption: wall units hang 1450 mm above the floor
+const DOOR_OPEN = THREE.MathUtils.degToRad(100);
+
+/** Procedural wood grain texture (canvas), tinted per board. */
+function woodTexture(base) {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext("2d");
+  g.fillStyle = base;
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 140; i++) {
+    const x = Math.random() * 512;
+    const w = 0.6 + Math.random() * 2.4;
+    g.strokeStyle = `rgba(60,35,15,${0.05 + Math.random() * 0.12})`;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(x, 0);
+    for (let y = 0; y <= 512; y += 32) g.lineTo(x + Math.sin(y / 60 + i) * 6, y);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Look of a board from its colour or name: white, wood décor, MDF, HDF, worktop. */
+function boardLook(board) {
+  const name = String((board && board.name) || "").toLowerCase();
+  // an explicit colour wins; grained boards get the wood texture tinted with it
+  if (board && board.color) return { color: board.color, wood: Boolean(board.grain) };
+  if (/worktop|munkalap|blat|arbeitsplatte/.test(name)) return { color: "#8a6a4a", wood: true };
+  if (/hdf/.test(name)) return { color: "#d8d0c2", wood: false };
+  if (/mdf/.test(name)) return { color: "#e6e1d8", wood: false };
+  if (/fa|wood|oak|tölgy|bükk|decor|dekor|holz|lemn|nyír|birch|plywood|placaj|multiplex/.test(name)) return { color: "#c49a6c", wood: true };
+  return { color: "#f2f0eb", wood: false };
+}
+
+export function createViewer(container, kitchen, opts = {}) {
+  const t = opts.t || ((k) => k);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#0f1424");
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.minDistance = 0.4;
+  controls.maxDistance = 20;
+
+  // lights: warm key with soft shadows, cool fill, rim
+  const key = new THREE.DirectionalLight("#fff4e6", 2.2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0004;
+  key.shadow.radius = 4;
+  scene.add(key);
+  scene.add(new THREE.HemisphereLight("#cfe3ff", "#3a2f28", 0.55));
+  const rim = new THREE.DirectionalLight("#9fc3ff", 0.6);
+  scene.add(rim);
+
+  // floor + subtle grid
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color: "#0d1120", roughness: 1, envMapIntensity: 0.25 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  const grid = new THREE.GridHelper(24, 48, "#26304a", "#182035");
+  grid.material.transparent = true;
+  grid.material.opacity = 0.5;
+  grid.position.y = 0.001;
+  scene.add(grid);
+
+  const root = new THREE.Group();
+  scene.add(root);
+  const animated = []; // { kind: "door"|"drawer", obj, target, open }
+  const labels = new THREE.Group();
+  scene.add(labels);
+  const cabinetGroups = [];
+
+  const matCache = new Map();
+  function material(board, role) {
+    const key = (board && board.id) + "|" + role;
+    if (matCache.has(key)) return matCache.get(key);
+    const look = boardLook(board);
+    const m = new THREE.MeshStandardMaterial({
+      color: look.wood ? "#ffffff" : look.color,
+      map: look.wood ? woodTexture(look.color) : null,
+      roughness: role === "front" ? 0.45 : 0.62,
+      metalness: 0,
+      transparent: true,
+      opacity: 1,
+    });
+    matCache.set(key, m);
+    return m;
+  }
+  const steel = new THREE.MeshStandardMaterial({ color: "#c9ced6", metalness: 1, roughness: 0.28 });
+  const legMat = new THREE.MeshStandardMaterial({ color: "#2a2d33", metalness: 0.6, roughness: 0.45 });
+  const drawerSteel = new THREE.MeshStandardMaterial({ color: "#9aa1ab", metalness: 0.8, roughness: 0.35, transparent: true });
+
+  /** Box from a min corner and size in mm, added to a parent. */
+  const tagged = []; // panels that carry a cut-plan label (exploded view)
+  function box(parent, x, y, z, w, h, d, mat, tag) {
+    if (w <= 0 || h <= 0 || d <= 0) return null;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w * MM, h * MM, d * MM), mat);
+    mesh.position.set((x + w / 2) * MM, (y + h / 2) * MM, (z + d / 2) * MM);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    if (mat.map) mat.map.repeat.set(Math.max(1, w / 600), Math.max(1, h / 600));
+    parent.add(mesh);
+    if (tag) { mesh.userData.tag = tag; tagged.push(mesh); }
+    return mesh;
+  }
+
+  /** Bar handle (2 posts) or knob, centred at (x, y) on a front of thickness tf. */
+  function handle(parent, type, spacing, x, y, z, vertical) {
+    if (type === "knob") {
+      const k = new THREE.Mesh(new THREE.SphereGeometry(0.014, 24, 16), steel);
+      k.position.set(x * MM, y * MM, (z + 22) * MM);
+      k.castShadow = true;
+      parent.add(k);
+      return;
+    }
+    if (type !== "bar") return;
+    const len = spacing + 30;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, len * MM, 16), steel);
+    if (!vertical) bar.rotation.z = Math.PI / 2;
+    bar.position.set(x * MM, y * MM, (z + 30) * MM);
+    bar.castShadow = true;
+    parent.add(bar);
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.03, 12), steel);
+      post.rotation.x = Math.PI / 2;
+      const off = (s * spacing) / 2;
+      post.position.set((x + (vertical ? 0 : off)) * MM, (y + (vertical ? off : 0)) * MM, (z + 15) * MM);
+      parent.add(post);
+    }
+  }
+
+  function label(text, x, y, z, group = labels, scale = 0.07) {
+    const c = document.createElement("canvas");
+    const g = c.getContext("2d");
+    g.font = "600 44px system-ui, sans-serif";
+    const w = Math.ceil(g.measureText(text).width) + 36;
+    c.width = w;
+    c.height = 72;
+    g.font = "600 44px system-ui, sans-serif";
+    g.fillStyle = "rgba(11,16,32,.78)";
+    g.beginPath();
+    g.roundRect(0, 0, w, 72, 18);
+    g.fill();
+    g.fillStyle = "#e8eef7";
+    g.textBaseline = "middle";
+    g.fillText(text, 18, 38);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    sp.scale.set((w / 72) * scale, scale, 1);
+    sp.position.set(x * MM, y * MM, z * MM);
+    sp.renderOrder = 10;
+    group.add(sp);
+    return sp;
+  }
+
+  /** One cabinet; origin = left-back-floor corner, front faces +z. */
+  function buildCabinet(cab, x0, y0) {
+    const g = new THREE.Group();
+    g.position.set(x0 * MM, y0 * MM, 0);
+    g.userData.cabinet = cab;
+    const { width: W, depth: D, height: H, legs: L } = cab;
+    const th = cab.thick;
+    const m = (role) => material(cab.boards[role], role);
+    const yb = L; // carcass bottom
+    // legs
+    if (L > 0) {
+      const xs = W > 800 ? [50, W / 2, W - 50] : [50, W - 50];
+      for (const lx of xs) for (const lz of [60, D - 60]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, L * MM, 18), legMat);
+        leg.position.set(lx * MM, (L / 2) * MM, (lz - D) * MM);
+        leg.castShadow = true;
+        g.add(leg);
+      }
+    }
+    const zb = -D; // back face
+    const lab = cab.labels || {};
+    const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
+    const sameSides = cab.sameSides !== false;
+    box(g, 0, yb, zb, th.sideL, H, D, m("sideL"), tag(sameSides ? "side" : "sideL", 1, [-1, 0, 0]));
+    box(g, W - th.sideR, yb, zb, th.sideR, H, D, m("sideR"), tag(sameSides ? "side" : "sideR", sameSides ? 2 : 1, [1, 0, 0]));
+    const iw = W - th.sideL - th.sideR;
+    box(g, th.sideL, yb, zb, iw, th.body, D, m("body"), tag("bottom", 1, [0, -1, 0]));
+    if (cab.floor) {
+      box(g, th.sideL, yb + H - th.body, -100, iw, th.body, 100, m("body"), tag("topRail", 1, [0, 1, 0.6]));
+      box(g, th.sideL, yb + H - th.body, zb, iw, th.body, 100, m("body"), tag("topRail", 2, [0, 1, -0.6]));
+    } else {
+      box(g, th.sideL, yb + H - th.body, zb, iw, th.body, D, m("body"), tag("top", 1, [0, 1, 0]));
+    }
+    const loose = cab.shelves;
+    const shelves = loose + (cab.type === "tall" ? 1 : 0);
+    let looseNo = 0;
+    for (let i = 1; i <= shelves; i++) {
+      const ys = yb + (H * i) / (shelves + 1);
+      const fixed = cab.type === "tall" && i === Math.ceil(shelves / 2);
+      if (!fixed) looseNo += 1;
+      box(g, th.sideL + 1, ys, zb + 20, iw - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", 1, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
+    }
+    box(g, 2, yb + 2, zb - th.back, W - 4, H - 4, th.back, m("back"), tag("back", 1, [0, 0, -1]));
+
+    const gap = cab.gap;
+    const tf = th.front;
+    if (cab.doors > 0) {
+      const dw = (W - gap * cab.doors) / cab.doors;
+      for (let i = 0; i < cab.doors; i++) {
+        const left = cab.doors === 1 ? true : i % 2 === 0;
+        const xd = gap / 2 + i * (dw + gap);
+        const pivot = new THREE.Group();
+        pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
+        g.add(pivot);
+        box(pivot, left ? 0 : -dw, yb + gap / 2, 1, dw, H - gap, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
+        const hy = cab.type === "wall" ? yb + 60 : yb + H - 70;
+        handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - 35 : -dw + 35, hy, 1 + tf, true);
+        animated.push({ kind: "door", obj: pivot, target: left ? -DOOR_OPEN : DOOR_OPEN, value: 0 });
+      }
+    }
+    if (cab.drawers > 0) {
+      const fh = (H - gap * cab.drawers) / cab.drawers;
+      const nl = Math.min(cab.nl || D - 10, D - 10);
+      for (let i = 0; i < cab.drawers; i++) {
+        const dg = new THREE.Group();
+        g.add(dg);
+        const yf = yb + gap / 2 + (cab.drawers - 1 - i) * (fh + gap);
+        box(dg, gap / 2, yf, 1, W - gap, fh, tf, m("front"), tag("drawerFront", cab.drawers - i, [0, 0, 1]));
+        handle(dg, cab.handleType, cab.handleSpacing, W / 2, yf + fh - 45, 1 + tf, false);
+        // drawer box: steel sides + board bottom/back
+        const bh = Math.max(60, Math.min(fh - 40, 200));
+        box(dg, th.sideL + 6, yf + 15, -nl, 16, bh, nl, drawerSteel);
+        box(dg, W - th.sideR - 22, yf + 15, -nl, 16, bh, nl, drawerSteel);
+        box(dg, th.sideL + 22, yf + 15, -nl, iw - 44, 16, nl, m("drawer"), tag("drawerBottom", cab.drawers - i, [0, -0.4, 0.8]));
+        box(dg, th.sideL + 22, yf + 15, -nl, iw - 44, bh - 10, 16, m("drawer"), tag("drawerBack", cab.drawers - i, [0, 0.4, -0.8]));
+        animated.push({ kind: "drawer", obj: dg, target: nl * 0.85 * MM, value: 0, delay: i * 0.08 });
+      }
+    }
+    if (cab.worktop) box(g, 0, yb + H, zb, W, th.worktop, D + 40, m("worktop"), tag("worktop", 1, [0, 1.6, 0]));
+    root.add(g);
+    cabinetGroups.push(g);
+    label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, y0 + L + H + (cab.worktop ? th.worktop : 0) + 90, 40);
+  }
+
+  // layout: floor row left to right, wall row above starting at x = 0
+  let xf = 0;
+  let xw = 0;
+  let maxH = 0;
+  for (const cab of kitchen.cabinets) {
+    if (cab.type === "wall") {
+      buildCabinet(cab, xw, WALL_BOTTOM);
+      xw += cab.width;
+      maxH = Math.max(maxH, WALL_BOTTOM + cab.height);
+    } else {
+      buildCabinet(cab, xf, 0);
+      xf += cab.width;
+      maxH = Math.max(maxH, cab.legs + cab.height + 40);
+    }
+  }
+  // exploded view: every tagged panel moves along its direction, cabinets spread apart
+  const explodeLabels = new THREE.Group();
+  explodeLabels.visible = false;
+  scene.add(explodeLabels);
+  cabinetGroups.forEach((cg, idx) => { cg.userData.home = cg.position.clone(); cg.userData.spread = (idx - (cabinetGroups.length - 1) / 2) * 0.25; });
+  for (const mesh of tagged) {
+    mesh.userData.home = mesh.position.clone();
+    const [dx, dy, dz] = mesh.userData.tag.dir;
+    mesh.userData.dirV = new THREE.Vector3(dx, dy, dz).multiplyScalar(0.18);
+    const text = mesh.userData.tag.label;
+    if (text) {
+      const sp = label(text, 0, 0, 0, explodeLabels, 0.05);
+      sp.userData.mesh = mesh;
+    }
+  }
+  let explodeT = 0;
+  let exploded = false;
+
+  const run = Math.max(xf, xw, 600);
+  const center = new THREE.Vector3((run / 2) * MM, (maxH / 2) * MM, -0.28);
+  const size = Math.max(run, maxH) * MM;
+  key.position.set(center.x - size * 0.6, size * 1.6 + 1, size * 1.4 + 1.2);
+  key.target.position.copy(center);
+  scene.add(key.target);
+  const sc = key.shadow.camera;
+  sc.left = -size * 1.2; sc.right = size * 1.2; sc.top = size * 1.2; sc.bottom = -size * 1.2; sc.near = 0.1; sc.far = size * 6 + 6;
+  rim.position.set(center.x + size, size, -size);
+
+  const presets = {
+    iso: () => [center.x + size * 0.75, center.y + size * 0.55, size * 1.25 + 0.6],
+    front: () => [center.x, center.y, size * 1.35 + 0.8],
+    side: () => [center.x + size * 1.4 + 0.8, center.y, center.z],
+    top: () => [center.x, center.y + size * 1.6 + 1, center.z + 0.01],
+  };
+  let camAnim = null;
+  function view(name) {
+    const to = new THREE.Vector3(...presets[name]());
+    camAnim = { from: camera.position.clone(), to, t: 0 };
+    controls.target.copy(center);
+  }
+  camera.position.set(...presets.iso());
+  controls.target.copy(center);
+
+  let open = false;
+  let xray = false;
+  let showLabels = true;
+  let auto = false;
+  let raf = 0;
+  let last = performance.now();
+  let openT = 0;
+
+  function resize() {
+    const w = container.clientWidth || 800;
+    const h = container.clientHeight || 500;
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(container);
+  resize();
+
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    openT = THREE.MathUtils.clamp(openT + (open ? dt : -dt) / 0.9, 0, 1);
+    explodeT = THREE.MathUtils.clamp(explodeT + (exploded ? dt : -dt) / 0.9, 0, 1);
+    const ek = ease(explodeT);
+    for (const cg of cabinetGroups) cg.position.x = cg.userData.home.x + cg.userData.spread * ek;
+    for (const mesh of tagged) mesh.position.copy(mesh.userData.home).addScaledVector(mesh.userData.dirV, ek);
+    explodeLabels.visible = ek > 0.6;
+    if (explodeLabels.visible) {
+      for (const sp of explodeLabels.children) sp.userData.mesh.getWorldPosition(sp.position);
+    }
+    labels.visible = showLabels && ek < 0.3;
+    for (const a of animated) {
+      const k = ease(THREE.MathUtils.clamp((openT - (a.delay || 0)) / (1 - (a.delay || 0)), 0, 1));
+      if (a.kind === "door") a.obj.rotation.y = a.target * k;
+      else a.obj.position.z = a.target * k;
+    }
+    if (camAnim) {
+      camAnim.t = Math.min(1, camAnim.t + dt / 0.8);
+      camera.position.lerpVectors(camAnim.from, camAnim.to, ease(camAnim.t));
+      if (camAnim.t >= 1) camAnim = null;
+    }
+    controls.autoRotate = auto;
+    controls.autoRotateSpeed = 1.2;
+    controls.update();
+    renderer.render(scene, camera);
+    raf = requestAnimationFrame(frame);
+  }
+  raf = requestAnimationFrame(frame);
+
+  // click a cabinet: callback with its data
+  const ray = new THREE.Raycaster();
+  const ptr = new THREE.Vector2();
+  let downAt = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects(root.children, true)[0];
+    let o = hit && hit.object;
+    while (o && !o.userData.cabinet) o = o.parent;
+    highlight(o || null);
+    if (opts.onPick) opts.onPick(o ? o.userData.cabinet : null);
+  });
+
+  let picked = null;
+  const glow = new THREE.Color("#38bdf8");
+  /** Outline-like highlight: tint the picked cabinet's panels. */
+  function highlight(group) {
+    if (picked) picked.traverse((m) => { if (m.isMesh && m.userData.origMat) { m.material = m.userData.origMat; delete m.userData.origMat; } });
+    picked = group;
+    if (!group) return;
+    group.traverse((m) => {
+      if (!m.isMesh) return;
+      m.userData.origMat = m.material;
+      const c = m.material.clone();
+      c.emissive = glow;
+      c.emissiveIntensity = 0.28;
+      m.material = c;
+    });
+  }
+
+  return {
+    toggleExplode() { exploded = !exploded; if (exploded) open = false; return exploded; },
+    clearPick() { highlight(null); },
+    toggleOpen() { open = !open; return open; },
+    setOpen(v) { open = Boolean(v); },
+    toggleXray() {
+      xray = !xray;
+      for (const m of matCache.values()) { m.opacity = xray ? 0.28 : 1; m.depthWrite = !xray; }
+      drawerSteel.opacity = xray ? 0.4 : 1;
+      return xray;
+    },
+    toggleLabels() { showLabels = !showLabels; labels.visible = showLabels; return showLabels; },
+    toggleAuto() { auto = !auto; return auto; },
+    view,
+    screenshot() { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); },
+    dispose() {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      controls.dispose();
+      renderer.dispose();
+      pmrem.dispose();
+      renderer.domElement.remove();
+    },
+    _t: t,
+  };
+}
