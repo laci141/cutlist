@@ -16,6 +16,7 @@ No install, no account, no server: everything runs in the browser and is saved i
 - **Reusable offcuts**: offcuts above a minimum size are highlighted, so you can label and keep them.
 - **Edge banding**: totals per board and per part, with an extra trimming allowance and an optional price.
 - **Cost estimate**: price per sheet + edging price.
+- **Excel export (.xlsx)**: one workbook with cut list, sheet layout and hardware. The file is read back after it is built and the row/column counts of every sheet are checked before download (no external library).
 - **Export**: cut list CSV and sheet layout CSV (Excel-friendly: `;` separator, UTF-8 BOM), printable cutting plan, printable part labels, project file (JSON).
 - **Projects**: save several projects in the browser, open and delete them.
 - **Languages**: Hungarian, English, Romanian, German (HU / EN / RO / DE switch top right; remembers your choice, first visit follows the browser language).

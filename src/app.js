@@ -92,7 +92,14 @@
 
   // ------------------------------------------------------------------ state
 
-  let state = load(STORE_CURRENT) || defaultState();
+  let state = migrate(load(STORE_CURRENT)) || defaultState();
+
+  /** Fills fields added in later versions (legs, height mode, handles) into older saved cabinets. */
+  function migrate(st) {
+    if (!st || !Array.isArray(st.cabinets)) return st;
+    st.cabinets = st.cabinets.map((c) => ({ ...Cutlist.CABINET_DEFAULTS[c.type], ...c, heightMode: c.heightMode || "carcass" }));
+    return st;
+  }
   let view = (location.hash || "#plan").slice(1);
   if (!VIEWS.includes(view)) view = "plan";
   let planCache = { key: "", result: null };
@@ -442,6 +449,7 @@
       title: t("exp.title"),
       body: `
         <div class="grid cols-2">
+          <button class="btn primary" type="button" data-x="xlsx" style="grid-column:1/-1">${t("exp.xlsx")}</button>
           <button class="btn" type="button" data-x="csv-parts">${t("exp.csvParts")}</button>
           <button class="btn" type="button" data-x="csv-layout">${t("exp.csvLayout")}</button>
           <button class="btn" type="button" data-x="print-plan">${t("exp.printPlan")}</button>
@@ -456,7 +464,8 @@
       const b = e.target.closest("[data-x]");
       if (!b) return;
       const x = b.dataset.x;
-      if (x === "csv-parts") downloadCsvParts();
+      if (x === "xlsx") downloadXlsx();
+      else if (x === "csv-parts") downloadCsvParts();
       else if (x === "csv-layout") downloadCsvLayout();
       else if (x === "print-plan") printMode("plan");
       else if (x === "print-labels") printMode("labels");
@@ -520,24 +529,82 @@
   const csvNum = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
   const toCsv = (rows) => "\uFEFF" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n");
 
-  function downloadCsvParts() {
+  function partsRows(num0) {
     const rows = [[t("csv.part"), t("csv.material"), t("csv.length"), t("csv.width"), t("csv.qty"), t("csv.grain"), "L1", "L2", "W1", "W2"]];
     for (const p of allParts()) {
       const e = p.edges || {};
-      rows.push([p.name, matName(materialById(p.material)), csvNum(p.length), csvNum(p.width), p.qty, t(p.grain ? "info.yes" : "info.no"), e.L1 ? 1 : 0, e.L2 ? 1 : 0, e.W1 ? 1 : 0, e.W2 ? 1 : 0]);
+      rows.push([p.name, matName(materialById(p.material)), num0(p.length), num0(p.width), p.qty, t(p.grain ? "info.yes" : "info.no"), e.L1 ? 1 : 0, e.L2 ? 1 : 0, e.W1 ? 1 : 0, e.W2 ? 1 : 0]);
     }
-    download(`${slug(state.name)}-cutlist.csv`, toCsv(rows), "text/csv");
+    return rows;
   }
 
-  function downloadCsvLayout() {
+  function layoutRows(num0) {
     const rows = [[t("csv.material"), t("csv.sheet"), t("csv.part"), t("csv.copy"), t("csv.x"), t("csv.y"), t("csv.length"), t("csv.width"), t("csv.rotated")]];
     for (const g of computePlan().byMaterial) {
       if (!g.result) continue;
       g.result.sheets.forEach((s, i) => {
-        for (const p of s.placed) rows.push([matName(g.material), i + 1, p.name, `${p.copy}/${p.qty}`, csvNum(p.x), csvNum(p.y), csvNum(p.w), csvNum(p.h), t(p.rotated ? "info.yes" : "info.no")]);
+        for (const p of s.placed) rows.push([matName(g.material), i + 1, p.name, `${p.copy}/${p.qty}`, num0(p.x), num0(p.y), num0(p.w), num0(p.h), t(p.rotated ? "info.yes" : "info.no")]);
       });
     }
-    download(`${slug(state.name)}-layout.csv`, toCsv(rows), "text/csv");
+    return rows;
+  }
+
+  function hardwareRows() {
+    const rows = [[t("hw.cabinet"), t("hw.legs"), t("cab.legHeight"), t("hw.hinges"), t("cab.handle"), t("cab.handleSpacing"), t("hw.holes"), t("hw.runners"), t("hw.pins")]];
+    for (const c of state.cabinets) {
+      const hw = Cutlist.cabinetHardware(c, state.settings);
+      rows.push([c.name, hw.legs, hw.legHeight, hw.hinges, t("cab.handle." + hw.handleType), hw.handleSpacing, hw.handleHoles, hw.runnerPairs, hw.shelfPins]);
+    }
+    return rows;
+  }
+
+  const round1 = (n) => Math.round(n * 10) / 10;
+
+  function downloadCsvParts() {
+    download(`${slug(state.name)}-cutlist.csv`, toCsv(partsRows(csvNum)), "text/csv");
+  }
+
+  function downloadCsvLayout() {
+    download(`${slug(state.name)}-layout.csv`, toCsv(layoutRows(csvNum)), "text/csv");
+  }
+
+  /**
+   * Excel workbook (cut list, layout, hardware). The file is read back and
+   * every sheet's row and column count is compared before it is offered.
+   */
+  function downloadXlsx() {
+    const sheets = [
+      { name: t("nav.parts"), rows: partsRows(round1) },
+      { name: t("nav.plan"), rows: layoutRows(round1) },
+      { name: t("nav.hardware"), rows: hardwareRows() },
+    ];
+    let checked;
+    let bytes;
+    try {
+      bytes = Xlsx.build(sheets);
+      checked = Xlsx.inspect(bytes);
+      sheets.forEach((s, i) => {
+        const want = { rows: s.rows.length, cols: Math.max(...s.rows.map((r) => r.length)) };
+        if (!checked[i] || checked[i].rows !== want.rows || checked[i].cols !== want.cols) throw new Error(`${s.name}: ${checked[i] ? checked[i].rows + "×" + checked[i].cols : "?"} ≠ ${want.rows}×${want.cols}`);
+      });
+    } catch (err) {
+      toast(t("exp.xlsxFail", { error: err.message }));
+      return;
+    }
+    const name = `${slug(state.name)}.xlsx`;
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    const summary = checked.map((c) => t("exp.sheetCount", { name: c.name, rows: c.rows - 1, cols: c.cols })).join(" · ");
+    openModal({
+      title: t("exp.xlsxOkTitle"),
+      body: `<p>${esc(name)}</p><ul>${checked.map((c) => `<li>${esc(t("exp.sheetCount", { name: c.name, rows: c.rows - 1, cols: c.cols }))}</li>`).join("")}</ul><p class="hint">${t("exp.xlsxOkHint")}</p>`,
+    });
+    toast(t("exp.xlsxOk", { summary }));
   }
 
   function printMode(mode) {
