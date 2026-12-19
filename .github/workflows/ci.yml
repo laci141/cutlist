@@ -24,4 +24,4 @@ jobs:
       - name: Unit tests
         run: node --test tests/*.test.js
       - name: Syntax check
-        run: node --check src/lib.js && node --check src/i18n.js && node --check src/xlsx.js && node --check src/view3d.js && node --check src/app.js
+        run: node --check src/lib.js && node --check src/i18n.js && node --check src/xlsx.js && node --check src/view3d.js && node --check src/layout.js && node --check src/app.js

@@ -329,3 +329,16 @@ test("wardrobe: full top, hat shelf, hanging rail in the hardware", () => {
   assert.equal(categoryOf("tvUnit"), "living");
   assert.equal(categoryOf("sink"), "kitchen");
 });
+
+test("corner cabinets: blind corner door + blind panel, L-corner two legs and two doors", () => {
+  const { CABINET_DEFAULTS } = require("../src/lib.js");
+  const S = { carcassThickness: 18, frontGap: 3 };
+  const blind = cabinetParts({ id: "b", name: "B", type: "cornerBlind", ...CABINET_DEFAULTS.cornerBlind }, S, []);
+  const by = Object.fromEntries(blind.map((p) => [p.name, p]));
+  assert.deepEqual([by["B · Door"].width, by["B · Door"].qty], [1100 - 600 - 3, 1]);
+  assert.deepEqual([by["B · Blind panel"].width, by["B · Blind panel"].material], [597, "carcass"]);
+  const l = cabinetParts({ id: "l", name: "L", type: "cornerL", ...CABINET_DEFAULTS.cornerL }, S, []);
+  const bl = Object.fromEntries(l.map((p) => [p.name, p]));
+  assert.deepEqual([bl["L · Bottom"].length, bl["L · Bottom (leg)"].length], [882, 322]);
+  assert.deepEqual([bl["L · Door"].width, bl["L · Door"].qty], [337, 2]);
+});

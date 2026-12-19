@@ -248,6 +248,9 @@
     sink: { width: 800, height: 720, depth: 560, shelves: 0, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     wall: { width: 600, height: 720, depth: 320, shelves: 2, doors: 1, drawers: 0, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     tall: { width: 600, height: 2100, depth: 560, shelves: 4, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    // corner units: blind corner (part hidden behind the next run) and L-corner 900 × 900
+    cornerBlind: { width: 1100, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, blind: 600, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    cornerL: { width: 900, height: 720, depth: 560, shelves: 1, doors: 2, drawers: 0, legHeight: 120, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     // furniture templates (sizes: common retail ranges, see docs/furniture.md)
     diningTable: { width: 1600, height: 750, depth: 900, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     desk: { width: 1400, height: 740, depth: 700, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
@@ -263,7 +266,7 @@
 
   /** Template groups for the furniture picker. */
   const CATEGORIES = {
-    kitchen: ["base", "drawer", "sink", "wall", "tall"],
+    kitchen: ["base", "drawer", "sink", "wall", "tall", "cornerBlind", "cornerL"],
     tables: ["diningTable", "desk", "coffeeTable"],
     bedroom: ["wardrobe", "dresser", "nightstand"],
     living: ["bookcase", "tvUnit"],
@@ -412,6 +415,7 @@
     Side: "side", "Left side": "sideL", "Right side": "sideR", Worktop: "worktop", Bottom: "bottom", "Top rail": "topRail", Top: "top",
     "Fixed shelf": "fixedShelf", Shelf: "shelf", Back: "back", Door: "door",
     "Drawer front": "drawerFront", "Drawer bottom": "drawerBottom", "Drawer back": "drawerBack",
+    "Blind panel": "blindPanel", "Bottom (leg)": "bottomLeg", "Top rail (leg)": "topRailLeg", "Shelf (leg)": "shelfLeg", "Back (leg)": "backLeg",
     "Drawer side": "drawerSide", "Drawer front/back": "drawerInner",
     Tabletop: "tabletop", Leg: "leg", "Left leg": "legL", "Right leg": "legR", Rail: "rail", "Modesty panel": "modesty", "Lower shelf": "lowerShelf",
   };
@@ -436,7 +440,7 @@
     sideL: "eb-white", sideR: "eb-white", body: "eb-white", shelf: "eb-white",
     front: "eb-decor", worktop: "eb-decor", drawer: "eb-white",
   };
-  const FLOOR_TYPES = ["base", "drawer", "sink"];
+  const FLOOR_TYPES = ["base", "drawer", "sink", "cornerBlind", "cornerL"];
 
   /** Board and edge band id per role, with fallbacks for cabinets saved before roles existed. */
   function cabinetRoles(cab) {
@@ -491,6 +495,7 @@
       add("Left side", H, D, 1, "sideL", BAND_FRONT, true);
       add("Right side", H, D, 1, "sideR", BAND_FRONT, true);
     }
+    if (cab.type === "cornerL") return cornerLParts();
     add("Bottom", inner, D, 1, "body", BAND_FRONT, true);
     if (FLOOR_TYPES.includes(cab.type)) {
       // sink bases keep the rails, the sink cut-out is in the worktop only
@@ -505,7 +510,12 @@
 
     const doors = Number(cab.doors) || 0;
     const drawers = Number(cab.drawers) || 0;
-    if (doors > 0) {
+    if (cab.type === "cornerBlind") {
+      // one door at the open end; the blind part behind the next run gets a plain panel
+      const blind = Number(cab.blind) || D + 40;
+      add("Door", H - gap, W - blind - gap, 1, "front", BAND_ALL, true);
+      add("Blind panel", H - gap, blind - gap, 1, "body", BAND_NONE, true);
+    } else if (doors > 0) {
       add("Door", H - gap, (W - gap * doors) / doors, doors, "front", BAND_ALL, true);
     }
     if (drawers > 0) {
@@ -517,10 +527,31 @@
       add(bp.name, bp.length, bp.width, bp.qty, "drawer", bp.name === "Drawer side" || bp.name === "Drawer front/back" ? BAND_FRONT : BAND_NONE, false);
     }
     // worktop per floor cabinet: cabinet width, 40 mm front overhang, front edge banded
-    if (cab.worktop && FLOOR_TYPES.includes(cab.type)) {
+    if (cab.worktop && FLOOR_TYPES.includes(cab.type) && !settings.worktopRun) {
       add("Worktop", W, D + 40, 1, "worktop", BAND_FRONT, true);
     }
     return parts;
+
+    /**
+     * L-corner (W × W, both legs W long, depth D): bottom, rails and shelves
+     * as two rectangles each, two backs on the wall sides, two doors of
+     * (W − D − gap) on the inner fronts (bi-fold).
+     */
+    function cornerLParts() {
+      const tL = thick(mat.sideL);
+      add("Bottom", W - tL, D, 1, "body", BAND_FRONT, true);
+      add("Bottom (leg)", W - D - tL, D, 1, "body", BAND_FRONT, true);
+      add("Top rail", W - tL, 100, 1, "body", BAND_FRONT, true);
+      add("Top rail (leg)", W - D - tL, 100, 1, "body", BAND_FRONT, true);
+      const sh = Number(cab.shelves) || 0;
+      add("Shelf", W - tL - 2, D - 20, sh, "shelf", BAND_FRONT, true);
+      add("Shelf (leg)", W - D - tL - 2, D - 20, sh, "shelf", BAND_FRONT, true);
+      add("Back", W - 4, H - 4, 1, "back", BAND_NONE, false);
+      add("Back (leg)", W - 7, H - 4, 1, "back", BAND_NONE, false);
+      add("Door", H - gap, W - D - gap, 2, "front", BAND_ALL, true);
+      if (cab.worktop && !settings.worktopRun) add("Worktop", W, D + 40, 2, "worktop", BAND_FRONT, true);
+      return parts;
+    }
 
     /**
      * Table: top on the "front" board (all edges banded). Panel legs: two
@@ -630,7 +661,7 @@
 
     // doors: Blum CLIP top cup Ø35 × 13 at boring distance from the hinge edge, plate 37/32 on the side
     const doorH = H - gap;
-    const doorW = doors ? (W - gap * doors) / doors : 0;
+    const doorW = cab.type === "cornerBlind" ? W - (Number(cab.blind) || D + 40) - gap : cab.type === "cornerL" ? W - D - gap : doors ? (W - gap * doors) / doors : 0;
     const hingeCount = doorH <= 900 ? 2 : doorH <= 1600 ? 3 : doorH <= 2000 ? 4 : 5;
     const hy = hingePositions(doorH, hingeCount, d.hingeOffset);
     for (let i = 0; i < doors; i++) {

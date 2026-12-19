@@ -8,7 +8,7 @@
   const STORE_LANG = "cutlist.lang.v1";
 
   const t = I18n.t;
-  const VIEWS = ["plan", "parts", "kitchen", "view3d", "drill", "hardware", "materials", "edging", "projects"];
+  const VIEWS = ["plan", "parts", "kitchen", "layout", "view3d", "drill", "hardware", "materials", "edging", "projects"];
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = Object.values(Cutlist.CATEGORIES).flat();
   const isTable = (type) => Cutlist.TABLE_TYPES.includes(type);
@@ -100,6 +100,7 @@
       cabDefaults: defaultCabRoles(),
       parts: [],
       cabinets: [],
+      layout: Layout.normalize(),
     };
   }
 
@@ -150,6 +151,7 @@
     if (!st.materials.some((m) => m.id === "worktop")) st.materials.push(defaultWorktop());
     if (!st.materials.some((m) => m.id === "drawer16")) st.materials.push(defaultDrawerBoard());
     if (st.settings && st.settings.drawerClearance === undefined) st.settings.drawerClearance = 10;
+    st.layout = Layout.normalize(st.layout);
     // finished worktop edges need no trim
     st.materials.forEach((m) => { if (m.id === "worktop" && (m.trim === undefined || m.trim === "")) m.trim = 0; });
     if (!Array.isArray(st.edgebands) || !st.edgebands.length) st.edgebands = defaultEdgebands();
@@ -203,7 +205,28 @@
     const fromCabinets = state.cabinets.flatMap((cab) =>
       Cutlist.cabinetParts(cab, partSettings(), state.materials).map((p, i) => ({ ...p, name: partName(p), id: `${cab.id}-${i}`, generated: true })),
     );
-    return state.parts.concat(fromCabinets);
+    return state.parts.concat(fromCabinets, worktopRunParts());
+  }
+
+  // ------------------------------------------------------------------ kitchen layout
+
+  /** Kitchen cabinets in the shape the layout module expects. */
+  function layoutCabinets() {
+    return state.cabinets.filter((c) => Cutlist.categoryOf(c.type) === "kitchen").map((c) => {
+      const h = Cutlist.cabinetHeights(c);
+      return { id: c.id, name: c.name, type: c.type, width: num(c.width), depth: num(c.depth), height: h.carcass, legs: h.legs, wall: c.wall || "A", appliance: c.appliance || "" };
+    });
+  }
+
+  const kitchenLayout = () => Layout.computeLayout(layoutCabinets(), state.layout);
+
+  /** One-piece worktops per wall when the layout uses them (instead of one per cabinet). */
+  function worktopRunParts() {
+    if (!state.layout || !state.layout.worktopRun) return [];
+    return kitchenLayout().runs.map((r) => ({
+      id: "worktop-" + r.wall, name: `${t("pn.worktop")} ${r.wall}`, partKey: "worktop", length: Math.round(r.length), width: Math.round(r.depth), qty: 1,
+      material: "worktop", edgeBand: "eb-decor", edges: { L1: true, L2: false, W1: false, W2: false }, grain: true, generated: true,
+    }));
   }
 
   function materialById(id) {
@@ -426,6 +449,8 @@
       drawerBoxHeight: num(f.get("drawerBoxHeight")),
       legType: Cutlist.LEG_TYPES.includes(f.get("legType")) ? String(f.get("legType")) : "panel",
       rails: Math.max(0, Math.round(num(f.get("rails"), 1))),
+      wall: String(f.get("wall") || "A"),
+      appliance: ["sink", "hob", "fridge"].includes(f.get("appliance")) ? String(f.get("appliance")) : "",
     };
   }
 
@@ -466,6 +491,8 @@
           <label class="field">${t("f.cabWidth")}<input name="width" inputmode="decimal" value="${c.width}"></label>
           <label class="field">${t("f.cabDepth")}<input name="depth" inputmode="decimal" value="${c.depth}"></label>
           <label class="field"><span data-lbl="carcass">${t("f.cabHeightAny")}</span><span data-lbl="table" hidden>${t("f.tableHeight")}</span><input name="height" inputmode="decimal" value="${c.height}"></label>
+          <label class="field" data-kitchenonly>${t("lay.wall")}<select name="wall">${Layout.WALLS_OF[(state.layout || {}).shape || "straight"].map((w) => opt(w, c.wall || "A", t("lay.wallName", { w }))).join("")}</select></label>
+          <label class="field" data-kitchenonly>${t("lay.appliance")}<select name="appliance">${["", "sink", "hob", "fridge"].map((k) => opt(k, c.appliance ?? (c.type === "sink" ? "sink" : ""), t("lay.app." + (k || "none")))).join("")}</select></label>
           <label class="field" data-tableonly>${t("f.legType")}<select name="legType">${Cutlist.LEG_TYPES.map((k) => opt(k, c.legType || "panel", t("leg." + k))).join("")}</select></label>
           <label class="field" data-wardrobe>${t("f.rails")}<input name="rails" type="number" min="0" step="1" value="${c.rails ?? 1}"></label>
           <label class="field" data-carcass>${t("cab.heightMode")}<select name="heightMode">${opt("carcass", c.heightMode, t("cab.mode.carcass"))}${opt("total", c.heightMode, t("cab.mode.total"))}</select></label>
@@ -517,6 +544,7 @@
       const table = isTable(tmp.type);
       form.querySelectorAll("[data-carcass]").forEach((l) => { l.hidden = table; });
       form.querySelectorAll("[data-tableonly]").forEach((l) => { l.hidden = !table; });
+      form.querySelectorAll("[data-kitchenonly]").forEach((l) => { l.hidden = Cutlist.categoryOf(tmp.type) !== "kitchen"; });
       form.querySelectorAll("[data-wardrobe]").forEach((l) => { l.hidden = tmp.type !== "wardrobe"; });
       form.querySelectorAll('[data-lbl="carcass"]').forEach((l) => { l.hidden = table; });
       form.querySelectorAll('[data-lbl="table"]').forEach((l) => { l.hidden = !table; });
@@ -579,7 +607,7 @@
     preview();
   }
 
-  const partSettings = () => ({ ...state.settings, drawerSystems: drawerSystems() });
+  const partSettings = () => ({ ...state.settings, drawerSystems: drawerSystems(), worktopRun: Boolean(state.layout && state.layout.worktopRun) });
   const thickOf = (id) => num((materialById(id) || {}).thickness, num(state.settings.carcassThickness, 18)) || num(state.settings.carcassThickness, 18);
   const innerWidth = (cab) => num(cab.width) - thickOf(Cutlist.cabinetRoles(cab).materials.sideL) - thickOf(Cutlist.cabinetRoles(cab).materials.sideR);
 
@@ -1554,7 +1582,17 @@
   /** Everything the 3D viewer needs, resolved from the project. */
   function kitchenModel() {
     const labels = cutLabels();
+    const lay = kitchenLayout();
+    const run = Boolean(state.layout && state.layout.worktopRun);
+    const topBoard = materialById("worktop") || {};
+    const floorTop = (wall) => Math.max(0, ...Object.values(lay.placements).filter((p) => p.wall === wall && p.layer === "floor" && p.cabinet.type !== "tall").map((p) => p.cabinet.legs + p.cabinet.height)) || 840;
     return {
+      layout: {
+        shape: lay.layout.shape, walls: lay.walls, openings: lay.openings, bounds: lay.bounds, galleyY: lay.galleyY, islandFront: lay.islandFront,
+        wallHeight: num(lay.layout.wallHeight, 2600),
+        runs: run ? lay.runs.map((r) => ({ ...r, top: floorTop(r.wall), thickness: thickOf("worktop") })) : [],
+      },
+      worktopBoard: { id: topBoard.id, name: topBoard.name, color: boardColor(topBoard), grain: Boolean(topBoard.grain) },
       cabinets: state.cabinets.map((c) => {
         const roles = Cutlist.cabinetRoles(c);
         const boards = {};
@@ -1572,7 +1610,8 @@
           width: num(c.width), depth: num(c.depth), height: h.carcass, legs: h.legs,
           shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers),
           handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
-          worktop: Boolean(c.worktop) && floor, floor, gap: num(state.settings.frontGap, 3),
+          worktop: Boolean(c.worktop) && floor && !run, floor, gap: num(state.settings.frontGap, 3), blind: num(c.blind, 600),
+          place: lay.placements[c.id] ? { origin: lay.placements[c.id].origin, rot: lay.placements[c.id].rot, y: lay.placements[c.id].y } : null,
           nl: box.nl, boards, thick, labels: labels[c.id] || {},
           sameSides: roles.materials.sideL === roles.materials.sideR && roles.edges.sideL === roles.edges.sideR,
         };
@@ -1611,7 +1650,7 @@
       <div class="glass-panel viewer-wrap" id="viewerWrap">
         <div class="viewer" id="viewer3d"></div>
         <div class="viewer-bar">
-          ${b("open", t("v3.open"))}${b("explode", t("v3.explode"))}${b("xray", t("v3.xray"))}${b("labels", t("v3.labels"))}${b("auto", t("v3.auto"))}
+          ${b("open", t("v3.open"))}${b("explode", t("v3.explode"))}${b("xray", t("v3.xray"))}${b("labels", t("v3.labels"))}${b("auto", t("v3.auto"))}${b("walls", t("v3.walls"))}
           <span class="vsep"></span>
           ${b("iso", t("v3.iso"))}${b("front", t("v3.front"))}${b("side", t("v3.side"))}${b("top", t("v3.top"))}
           <span class="vsep"></span>
@@ -1659,6 +1698,7 @@
       else if (a === "xray") btn.classList.toggle("on", viewer.toggleXray());
       else if (a === "labels") btn.classList.toggle("on", !viewer.toggleLabels());
       else if (a === "auto") btn.classList.toggle("on", viewer.toggleAuto());
+      else if (a === "walls") btn.classList.toggle("on", !viewer.toggleWalls());
       else if (a === "shot") {
         const link = document.createElement("a");
         link.href = viewer.screenshot();
@@ -1672,6 +1712,234 @@
     const onFs = () => { const b2 = el.querySelector('[data-v3="full"]'); if (b2) b2.textContent = t(fsElement() ? "v3.exitFull" : "v3.full"); };
     document.onfullscreenchange = onFs;
     document.onwebkitfullscreenchange = onFs;
+  }
+
+  // ------------------------------------------------------------------ layout view
+
+  let layLayer = "floor";
+  let laySel = "";
+
+  /** Puts the kitchen cabinets back into state.cabinets in a new order, other furniture keeps its slots. */
+  function applyKitchenOrder(kitchen) {
+    const byId = Object.fromEntries(state.cabinets.map((c) => [c.id, c]));
+    const slots = state.cabinets.map((c, i) => (Cutlist.categoryOf(c.type) === "kitchen" ? i : -1)).filter((i) => i >= 0);
+    const next = state.cabinets.slice();
+    kitchen.forEach((k, n) => { next[slots[n]] = { ...byId[k.id], wall: k.wall }; });
+    state.cabinets = next;
+  }
+
+  function layoutWarningText(w) {
+    if (w.code === "overflow") return t("lay.w.overflow", { wall: w.wall, over: fmt(w.over), layer: t(w.layer === "wall" ? "lay.upper" : "lay.lower") });
+    if (w.code === "deadCorner") return t("lay.w.deadCorner", { wall: w.wall });
+    if (w.code === "cornerGap") return t("lay.w.cornerGap", { name: w.name, gap: fmt(w.gap) });
+    if (w.code === "aisle") return t("lay.w.aisle", { aisle: fmt(w.aisle), min: fmt(w.min) });
+    if (w.code === "window") return t("lay.w.window", { name: w.name, wall: w.wall });
+    if (w.code === "door") return t("lay.w.door", { name: w.name, wall: w.wall });
+    return w.code;
+  }
+
+  function renderLayout() {
+    const el = $("#view-layout");
+    const L = (state.layout = Layout.normalize(state.layout));
+    const cabs = layoutCabinets();
+    if (!cabs.length) {
+      el.innerHTML = `<div class="glass-panel empty"><h2>${t("nav.layout")}</h2><p>${t("lay.empty")}</p><p style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn primary" type="button" data-action="demo">${t("btn.loadDemo")}</button></p></div>`;
+      return;
+    }
+    const res = Layout.computeLayout(cabs, L);
+    const walls = Layout.WALLS_OF[L.shape];
+    const pad = 450;
+    const vb = [-pad, -pad - 150, res.bounds.w + pad * 2, res.bounds.h + pad * 2 + 150];
+    const fs = Math.max(70, Math.min(130, res.bounds.w / 45));
+    const sel = laySel && res.placements[laySel] ? laySel : "";
+    let svg = `<defs><pattern id="wallHatch" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="60" height="60" fill="#1e293b"/><line x1="0" y1="0" x2="0" y2="60" stroke="#475569" stroke-width="22"/></pattern></defs>`;
+    for (const w of res.walls) {
+      const hz = w.y1 === w.y2;
+      const r = hz ? [w.x1, w.y1 - (w.id === "A" ? 100 : 0), w.x2 - w.x1, 100] : [w.x1 - (w.id === "C" ? 100 : 0), w.y1, 100, w.y2 - w.y1];
+      svg += `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" fill="url(#wallHatch)" stroke="#94a3b8" stroke-width="6"/>`;
+      const len = hz ? w.x2 - w.x1 : w.y2 - w.y1;
+      svg += hz
+        ? `<text x="${(w.x1 + w.x2) / 2}" y="${w.id === "A" ? w.y1 - 160 : w.y1 + 220}" fill="#9aa8bd" font-size="${fs}" text-anchor="middle">${esc(t("lay.wallName", { w: w.id }))} · ${fmt(len)} mm</text>`
+        : `<text x="${w.id === "C" ? w.x1 - 170 : w.x1 + 170}" y="${(w.y1 + w.y2) / 2}" fill="#9aa8bd" font-size="${fs}" text-anchor="middle" transform="rotate(${w.id === "C" ? -90 : 90} ${w.id === "C" ? w.x1 - 170 : w.x1 + 170} ${(w.y1 + w.y2) / 2})">${esc(t("lay.wallName", { w: w.id }))} · ${fmt(len)} mm</text>`;
+      for (const o of res.openings.filter((x) => x.wall === w.id)) {
+        const col = o.type === "door" ? "#f59e0b" : "#38bdf8";
+        const orr = hz ? [w.x1 + num(o.from), r[1], num(o.width), 100] : [r[0], w.y1 + num(o.from), 100, num(o.width)];
+        svg += `<rect x="${orr[0]}" y="${orr[1]}" width="${orr[2]}" height="${orr[3]}" fill="${col}" opacity=".75"/>`;
+        svg += `<text x="${orr[0] + orr[2] / 2}" y="${orr[1] + orr[3] / 2 + fs * 0.35}" fill="#0b1020" font-size="${fs * 0.7}" font-weight="700" text-anchor="middle">${esc(t(o.type === "door" ? "lay.door" : "lay.window"))}</text>`;
+      }
+    }
+    if (L.worktopRun) {
+      for (const r of res.runs) {
+        let rr;
+        if (r.wall === "A") rr = [r.from, 0, r.length, r.depth];
+        else if (r.wall === "B" && L.shape !== "galley") rr = [num(L.walls.A) - r.depth, r.from, r.depth, r.length];
+        else if (r.wall === "C") rr = [0, r.from, r.depth, r.length];
+        else if (r.wall === "B") rr = [r.from, res.galleyY - r.depth, r.length, r.depth];
+        else rr = [r.from, res.islandFront - 40, r.length, r.depth];
+        svg += `<rect x="${rr[0]}" y="${rr[1]}" width="${rr[2]}" height="${rr[3]}" fill="none" stroke="#fcd34d" stroke-width="10" stroke-dasharray="40 30" opacity=".7"/>`;
+      }
+    }
+    const order = Object.values(res.placements).sort((a, b) => (a.layer === layLayer) - (b.layer === layLayer));
+    for (const p of order) {
+      const c = p.cabinet;
+      const active = p.layer === layLayer;
+      const [x, y, w, h] = p.rect;
+      const hueV = hue(c.id);
+      const extra = c.type === "cornerL" && p.rot === 0 ? `<rect x="${x + w - c.depth}" y="${y + h}" width="${c.depth}" height="${c.width - c.depth}" fill="hsla(${hueV},62%,56%,${active ? 0.55 : 0.12})" stroke="rgba(255,255,255,.7)" stroke-width="6"/>` : "";
+      const fsz = Math.max(55, Math.min(110, Math.min(w, h) / 4.5));
+      const vertical = h > w * 1.3;
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      svg += `<g class="lay-cab${active ? " active" : ""}${c.id === sel ? " sel" : ""}" data-id="${esc(c.id)}">${extra}
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="hsla(${hueV},62%,56%,${active ? 0.6 : 0.1})" stroke="${c.id === sel ? "#fde68a" : "rgba(255,255,255,.8)"}" stroke-width="${c.id === sel ? 18 : 6}" ${active ? "" : 'stroke-dasharray="30 20"'}/>
+        ${active ? `<text x="${cx}" y="${cy}" fill="#fff" font-size="${fsz}" font-weight="700" text-anchor="middle" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ""}>${esc(c.name)}</text><text x="${cx}" y="${cy + fsz * 1.1}" fill="rgba(255,255,255,.8)" font-size="${fsz * 0.8}" text-anchor="middle" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ""}>${fmt(c.width)}${c.appliance ? " · " + esc(t("lay.app." + c.appliance)) : ""}</text>` : ""}
+      </g>`;
+    }
+    const tri = res.triangle;
+    if (tri) {
+      const pts = tri.points.map((q) => q.at.join(",")).join(" ");
+      svg += `<polygon points="${pts}" fill="rgba(34,197,94,.12)" stroke="${tri.totalOk && tri.legsOk ? "#22c55e" : "#f59e0b"}" stroke-width="14" stroke-dasharray="50 30" pointer-events="none"/>`;
+      tri.points.forEach((q, i) => {
+        const nx = tri.points[(i + 1) % 3];
+        svg += `<circle cx="${q.at[0]}" cy="${q.at[1]}" r="45" fill="${q.key === "sink" ? "#38bdf8" : q.key === "hob" ? "#f43f5e" : "#e5e7eb"}" pointer-events="none"/>`;
+        svg += `<text x="${(q.at[0] + nx.at[0]) / 2}" y="${(q.at[1] + nx.at[1]) / 2 - 30}" fill="#86efac" font-size="${fs}" text-anchor="middle" pointer-events="none">${fmt(tri.legs[i] / 1000, 2)} m</text>`;
+      });
+    }
+    const selP = sel ? res.placements[sel] : null;
+    const inp = (name, label, value, attrs = "") => `<label class="field">${label}<input name="${name}" inputmode="decimal" value="${value}" ${attrs}></label>`;
+    el.innerHTML = `
+      <div class="layout-grid">
+        <div class="glass-panel layout-side">
+          <h2 style="margin:0">${t("nav.layout")}</h2>
+          <div class="muted small">${t("lay.shape")}</div>
+          <div class="seg">${Layout.SHAPES.map((k) => `<button type="button" class="chip${L.shape === k ? " on" : ""}" data-shape="${k}">${t("lay.s." + k)}</button>`).join("")}</div>
+          <form class="grid cols-2" id="layForm">
+            ${inp("wall_A", t("lay.wallLen", { w: "A" }), num(L.walls.A))}
+            ${L.shape === "L" || L.shape === "U" ? inp("wall_B", t("lay.wallLen", { w: "B" }), num(L.walls.B)) : ""}
+            ${L.shape === "U" ? inp("wall_C", t("lay.wallLen", { w: "C" }), num(L.walls.C)) : ""}
+            ${L.shape === "galley" || L.shape === "island" ? inp("aisle", t("lay.aisle"), num(L.aisle)) : ""}
+            ${L.shape === "island" ? inp("islandOffset", t("lay.islandOffset"), num(L.islandOffset)) : ""}
+            ${inp("wallUnitBottom", t("lay.wallUnitBottom"), num(L.wallUnitBottom))}
+            ${inp("wallHeight", t("lay.wallHeight"), num(L.wallHeight))}
+          </form>
+          <label class="check"><input type="checkbox" id="layRun" ${L.worktopRun ? "checked" : ""}> ${t("lay.worktopRun")}</label>
+          <div class="muted small">${t("lay.layer")}</div>
+          <div class="seg"><button type="button" class="chip${layLayer === "floor" ? " on" : ""}" data-layer="floor">${t("lay.lower")}</button><button type="button" class="chip${layLayer === "wall" ? " on" : ""}" data-layer="wall">${t("lay.upper")}</button></div>
+          <div class="muted small">${t("lay.openings")}</div>
+          <div class="openings">${L.openings.map((o, i) => `
+            <div class="opening" data-i="${i}">
+              <select data-o="wall">${walls.filter((w) => w !== "I").map((w) => `<option ${o.wall === w ? "selected" : ""}>${w}</option>`).join("")}</select>
+              <select data-o="type"><option value="window" ${o.type !== "door" ? "selected" : ""}>${t("lay.window")}</option><option value="door" ${o.type === "door" ? "selected" : ""}>${t("lay.door")}</option></select>
+              <button type="button" class="icon-btn" data-o-del aria-label="${esc(t("btn.delete"))}"><svg><use href="#i-close"/></svg></button>
+              <input data-o="from" inputmode="decimal" value="${num(o.from)}" title="${esc(t("lay.from"))}" aria-label="${esc(t("lay.from"))}">
+              <input data-o="width" inputmode="decimal" value="${num(o.width)}" title="${esc(t("lay.width"))}" aria-label="${esc(t("lay.width"))}">
+              ${o.type === "door" ? "<span></span>" : `<input data-o="sill" inputmode="decimal" value="${num(o.sill)}" title="${esc(t("lay.sill"))}" aria-label="${esc(t("lay.sill"))}">`}
+              <input data-o="height" inputmode="decimal" value="${num(o.height)}" title="${esc(t("lay.height"))}" aria-label="${esc(t("lay.height"))}">
+            </div>`).join("")}
+            <p class="hint small" style="margin:0">${t("lay.openHint")}</p>
+            <div class="seg"><button type="button" class="btn" data-add-open="window">+ ${t("lay.window")}</button><button type="button" class="btn" data-add-open="door">+ ${t("lay.door")}</button></div>
+          </div>
+          <div class="${tri ? (tri.totalOk && tri.legsOk ? "ok-box" : "warn-box") : "hint"}">${tri ? t("lay.triangle", { total: fmt(tri.total / 1000, 2), legs: tri.legs.map((v) => fmt(v / 1000, 2)).join(" / "), ok: tri.totalOk && tri.legsOk ? "✓" : "⚠" }) : t("lay.triangleHint")}</div>
+          ${res.warnings.length ? `<div class="warn-box">${res.warnings.map((w) => "⚠ " + esc(layoutWarningText(w))).join("<br>")}</div>` : `<div class="ok-box">✓ ${t("lay.noWarnings")}</div>`}
+        </div>
+        <div class="glass-panel layout-main">
+          ${selP ? `<div class="lay-selbar"><b>${esc(selP.cabinet.name)}</b>
+            <button class="btn" type="button" data-mv="-1">◀</button><button class="btn" type="button" data-mv="1">▶</button>
+            <select data-mv-wall>${walls.map((w) => `<option value="${w}" ${selP.wall === w ? "selected" : ""}>${esc(t("lay.wallName", { w }))}</option>`).join("")}</select>
+            <button class="btn" type="button" data-mv-edit>${t("btn.edit")}</button></div>` : `<p class="hint" style="margin:0 0 8px">${t("lay.dragHint")}</p>`}
+          <svg id="laySvg" viewBox="${vb.join(" ")}" class="lay-svg">${svg}</svg>
+        </div>
+      </div>`;
+
+    const saveL = () => { commit(); };
+    el.querySelectorAll("[data-shape]").forEach((b) => b.addEventListener("click", () => {
+      L.shape = b.dataset.shape;
+      // cabinets on walls the new shape does not have go back to A
+      const ok = Layout.WALLS_OF[L.shape];
+      state.cabinets = state.cabinets.map((c) => (Cutlist.categoryOf(c.type) === "kitchen" && !ok.includes(c.wall || "A") ? { ...c, wall: "A" } : c));
+      saveL();
+    }));
+    $("#layForm", el).addEventListener("change", (e) => {
+      const { name, value } = e.target;
+      if (name.startsWith("wall_")) L.walls[name.slice(5)] = Math.max(300, num(value));
+      else L[name] = Math.max(0, num(value));
+      saveL();
+    });
+    $("#layRun", el).addEventListener("change", (e) => { L.worktopRun = e.target.checked; saveL(); });
+    el.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("click", () => { layLayer = b.dataset.layer; render(); }));
+    el.querySelectorAll("[data-add-open]").forEach((b) => b.addEventListener("click", () => {
+      const door = b.dataset.addOpen === "door";
+      L.openings.push({ id: uid(), wall: walls.includes("B") && !door ? "B" : "A", type: door ? "door" : "window", from: 600, width: door ? 900 : 1200, sill: door ? 0 : 1000, height: door ? 2050 : 1200 });
+      saveL();
+    }));
+    el.querySelectorAll(".opening").forEach((row) => {
+      const o = L.openings[Number(row.dataset.i)];
+      row.addEventListener("change", (e) => {
+        const k = e.target.dataset.o;
+        if (!k) return;
+        o[k] = k === "wall" || k === "type" ? e.target.value : Math.max(0, num(e.target.value));
+        saveL();
+      });
+      row.querySelector("[data-o-del]").addEventListener("click", () => { L.openings.splice(Number(row.dataset.i), 1); saveL(); });
+    });
+    if (selP) {
+      el.querySelectorAll("[data-mv]").forEach((b) => b.addEventListener("click", () => {
+        const kitchen = layoutCabinets();
+        const row = kitchen.filter((c) => { const p = res.placements[c.id]; return p.wall === selP.wall && p.layer === selP.layer; });
+        const i = row.findIndex((c) => c.id === sel);
+        const j = i + Number(b.dataset.mv);
+        if (j < 0 || j >= row.length) return;
+        const a = kitchen.indexOf(row[i]);
+        const bIdx = kitchen.indexOf(row[j]);
+        [kitchen[a], kitchen[bIdx]] = [kitchen[bIdx], kitchen[a]];
+        applyKitchenOrder(kitchen);
+        saveL();
+      }));
+      $("[data-mv-wall]", el).addEventListener("change", (e) => {
+        const kitchen = Layout.moveCabinet(layoutCabinets(), sel, e.target.value, 1e9, L);
+        applyKitchenOrder(kitchen);
+        saveL();
+      });
+      $("[data-mv-edit]", el).addEventListener("click", () => cabinetDialog(state.cabinets.find((c) => c.id === sel)));
+    }
+
+    // drag & drop on the plan (active layer only)
+    const svgEl = $("#laySvg", el);
+    const toPlan = (e) => { const pt = svgEl.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svgEl.getScreenCTM().inverse()); };
+    let drag = null;
+    svgEl.addEventListener("pointerdown", (e) => {
+      const g = e.target.closest(".lay-cab.active");
+      if (!g) return;
+      const p0 = toPlan(e);
+      drag = { id: g.dataset.id, g, p0, moved: false };
+      svgEl.setPointerCapture(e.pointerId);
+    });
+    svgEl.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const p = toPlan(e);
+      const dx = p.x - drag.p0.x;
+      const dy = p.y - drag.p0.y;
+      if (Math.hypot(dx, dy) > 40) drag.moved = true;
+      if (drag.moved) drag.g.setAttribute("transform", `translate(${dx} ${dy})`);
+    });
+    svgEl.addEventListener("pointerup", (e) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (!d.moved) { laySel = laySel === d.id ? "" : d.id; render(); return; }
+      const p = toPlan(e);
+      const A = num(L.walls.A);
+      const cands = walls.map((w) => {
+        if (w === "A") return { w, dist: Math.abs(p.y - 280), along: p.x };
+        if (w === "B" && L.shape !== "galley") return { w, dist: Math.abs(p.x - (A - 280)), along: p.y };
+        if (w === "C") return { w, dist: Math.abs(p.x - 280), along: p.y };
+        if (w === "B") return { w, dist: Math.abs(p.y - (res.galleyY - 280)), along: p.x };
+        return { w, dist: Math.abs(p.y - (res.islandFront + 280)), along: p.x };
+      }).sort((a, b) => a.dist - b.dist)[0];
+      applyKitchenOrder(Layout.moveCabinet(layoutCabinets(), d.id, cands.w, cands.along, L));
+      laySel = d.id;
+      saveL();
+    });
   }
 
   // ------------------------------------------------------------------ drilling plan
@@ -1857,7 +2125,7 @@
     const em = edgeTotals(plan.parts).meters;
     $("#badge-edging").textContent = em ? `${fmt(em)} m` : "";
 
-    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware, view3d: renderView3d, drill: renderDrill })[view]();
+    ({ plan: renderPlan, parts: renderParts, kitchen: renderKitchen, materials: renderMaterials, edging: renderEdging, projects: renderProjects, hardware: renderHardware, view3d: renderView3d, drill: renderDrill, layout: renderLayout })[view]();
     if (view !== "view3d") disposeViewer();
   }
 
@@ -1899,7 +2167,7 @@
     else if (e.key === "k" || e.key === "K") { e.preventDefault(); cabinetDialog(); }
     else if (e.key === "?") helpDialog();
     else if (e.key === "[") isMobile() ? setDrawer(!app.classList.contains("drawer-open")) : setCollapsed(!app.classList.contains("collapsed"));
-    else if (/^[1-9]$/.test(e.key)) go(views[Number(e.key) - 1]);
+    else if (/^[1-9]$/.test(e.key) && Number(e.key) <= views.length) go(views[Number(e.key) - 1]);
   });
 
   /** Static texts in index.html: data-i18n (text), data-i18n-title, data-i18n-aria. */
