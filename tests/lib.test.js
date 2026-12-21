@@ -164,6 +164,18 @@ test("old cabinets without roles fall back to the classic boards", () => {
   assert.deepEqual([r.materials.sideL, r.materials.back, r.materials.front, r.edges.front], ["carcass", "back", "front", "eb-decor"]);
 });
 
+test("bottom and top follow the old body board until they are set on their own", () => {
+  const old = cabinetRoles({ materials: { body: "oak22" }, edges: { body: "eb-oak" } });
+  assert.deepEqual([old.materials.bottom, old.materials.top, old.edges.bottom, old.edges.top], ["oak22", "oak22", "eb-oak", "eb-oak"]);
+  const own = cabinetRoles({ materials: { body: "oak22", bottom: "white16", top: "carcass" }, edges: { body: "eb-oak", bottom: "eb-white" } });
+  assert.deepEqual([own.materials.bottom, own.materials.top, own.edges.bottom, own.edges.top], ["white16", "carcass", "eb-white", "eb-oak"]);
+  const mats = [{ id: "oak22", thickness: 22 }, { id: "white16", thickness: 16 }, { id: "carcass", thickness: 18 }];
+  const parts = cabinetParts({ id: "c", name: "K", type: "wall", width: 600, height: 720, depth: 320, shelves: 0, doors: 1, drawers: 0, materials: { body: "oak22", bottom: "white16", top: "carcass" } }, { carcassThickness: 18, frontGap: 3 }, mats);
+  const by = Object.fromEntries(parts.map((p) => [p.name, p]));
+  assert.equal(by["K · Bottom"].material, "white16");
+  assert.equal(by["K · Top"].material, "carcass");
+});
+
 test("a piece longer than the board is split into equal pieces", () => {
   const sheet = { length: 4100, width: 600, grain: true, trim: 0 };
   const r = optimize([{ id: "w", name: "Worktop", length: 5000, width: 600, qty: 1, grain: true }], sheet, { kerf: 4, trim: 10 });
