@@ -4,6 +4,10 @@ Browser-based cut list optimizer for woodworking: plan panel cuts with minimal w
 
 No install, no account, no server: everything runs in the browser and is saved in `localStorage`.
 
+## Live
+
+https://cutlist-44l.pages.dev/
+
 ## Features
 
 - **Cutting plan**: guillotine (edge-to-edge) layouts that a panel saw or track saw can follow. The optimizer tries 32 strategies and keeps the layout with the fewest sheets and the biggest reusable offcut.
