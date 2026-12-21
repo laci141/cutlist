@@ -1013,21 +1013,189 @@
     });
   }
 
-  function helpDialog() {
-    openModal({
+  const HELP_TABS = ["start", "table", "cabinet", "bed", "window", "door", "info"];
+
+  /** Wall + opening drawing for the window / door guides: top view (along the wall) and front view (heights). */
+  function helpPlanSvg(o, hl) {
+    const wallLen = o.wall || 2800;
+    const s = 250 / wallLen;
+    const x0 = 24;
+    const ox = x0 + o.from * s;
+    const ow = o.width * s;
+    const col = o.type === "door" ? "#f59e0b" : "#38bdf8";
+    const on = (k) => hl.includes(k);
+    const dim = (k) => (on(k) ? { c: "#fde68a", w: 2.4, f: 700 } : { c: "#8794aa", w: 1, f: 400 });
+    const hLine = (k, xa, xb, y, txt) => { const d = dim(k); return `<line x1="${xa}" y1="${y}" x2="${xb}" y2="${y}" stroke="${d.c}" stroke-width="${d.w}"/><line x1="${xa}" y1="${y - 4}" x2="${xa}" y2="${y + 4}" stroke="${d.c}" stroke-width="${d.w}"/><line x1="${xb}" y1="${y - 4}" x2="${xb}" y2="${y + 4}" stroke="${d.c}" stroke-width="${d.w}"/><text x="${(xa + xb) / 2}" y="${y - 5}" fill="${d.c}" font-size="10.5" font-weight="${d.f}" text-anchor="middle">${txt}</text>`; };
+    const vLine = (k, x, ya, yb, txt, right) => { const d = dim(k); return `<line x1="${x}" y1="${ya}" x2="${x}" y2="${yb}" stroke="${d.c}" stroke-width="${d.w}"/><line x1="${x - 4}" y1="${ya}" x2="${x + 4}" y2="${ya}" stroke="${d.c}" stroke-width="${d.w}"/><line x1="${x - 4}" y1="${yb}" x2="${x + 4}" y2="${yb}" stroke="${d.c}" stroke-width="${d.w}"/><text x="${x + (right ? 6 : -6)}" y="${(ya + yb) / 2 + 4}" fill="${d.c}" font-size="10.5" font-weight="${d.f}" text-anchor="${right ? "start" : "end"}">${txt}</text>`; };
+    // top view
+    let svg = `<text x="${x0}" y="12" fill="#9aa8bd" font-size="10">${esc(t("help.view.top"))}</text>`;
+    svg += `<rect x="${x0}" y="20" width="250" height="10" fill="#334155" stroke="#94a3b8" stroke-width="1"/>`;
+    svg += `<rect x="${ox}" y="20" width="${ow}" height="10" fill="${col}"/>`;
+    svg += `<circle cx="${x0}" cy="25" r="3.5" fill="#fde68a"/><text x="${x0}" y="44" fill="#9aa8bd" font-size="9" text-anchor="middle">${esc(t("help.wallStart"))}</text>`;
+    svg += hLine("from", x0, ox, 58, fmt(o.from));
+    svg += hLine("width", ox, ox + ow, 58, fmt(o.width));
+    // front view
+    const floor = 196;
+    const k = 110 / 2600;
+    const yb = floor - (o.sill || 0) * k;
+    const yt = yb - o.height * k;
+    svg += `<text x="${x0}" y="80" fill="#9aa8bd" font-size="10">${esc(t("help.view.front"))}</text>`;
+    svg += `<rect x="${x0}" y="${floor - 110}" width="250" height="110" fill="rgba(148,163,184,.12)" stroke="#94a3b8" stroke-width="1"/>`;
+    svg += `<rect x="${ox}" y="${yt}" width="${ow}" height="${o.height * k}" fill="${col}" opacity=".85"/>`;
+    svg += `<line x1="${x0 - 8}" y1="${floor}" x2="${x0 + 258}" y2="${floor}" stroke="#94a3b8" stroke-width="2"/><text x="${x0 + 254}" y="${floor + 12}" fill="#9aa8bd" font-size="9" text-anchor="end">${esc(t("help.floor"))}</text>`;
+    svg += vLine("height", ox - 8, yt, yb, fmt(o.height), false);
+    if (o.type !== "door") svg += vLine("sill", ox + ow + 8, yb, floor, fmt(o.sill), true);
+    return `<svg viewBox="0 0 300 210" class="hg-plansvg" role="img" aria-label="${esc(t(o.type === "door" ? "lay.door" : "lay.window"))}">${svg}</svg>`;
+  }
+
+  /** The guides: each step is a caption key and a small mock-up scene with the element(s) to click. */
+  function helpGuides() {
+    const F = (l, v, extra = {}) => ({ l, v, ...extra });
+    const cabForm = (vals) => ({
+      kind: "form", title: t("btn.addCabinet"), submit: t("btn.addCabinet"),
+      fields: [
+        F(t("f.name"), vals.name), F(t("f.type"), vals.type, { sel: 1 }),
+        F(t("f.cabWidth"), vals.w), F(t("f.cabDepth"), vals.d), F(vals.table ? t("f.tableHeight") : t("f.cabHeightAny"), vals.h),
+        ...(vals.table
+          ? [F(t("f.legType"), t("leg.panel"), { sel: 1 }), F(t("role.table.group.sides"), t("link.same"), { sel: 1 })]
+          : [F(t("f.shelves"), "1"), F(t("f.doors"), "2"), F(t("f.drawers"), "0"), F(t("lay.wall"), t("lay.wallName", { w: "A" }), { sel: 1 }), F(t("role.group.sides"), `${t("link.same")} · ${t("role.shelfSame")}`, { sel: 1 }), F(t("cab.handle"), t("cab.handle.bar"), { sel: 1 })]),
+      ],
+    });
+    const table = cabForm({ table: true, name: cabType("diningTable"), type: cabType("diningTable"), w: "1600", d: "800", h: "750" });
+    const cab = cabForm({ name: cabType("base"), type: cabType("base"), w: "600", d: "560", h: "720" });
+    const part = (name, len, wid, qty) => ({ kind: "form", title: t("btn.addPart"), submit: t("btn.addPart"), fields: [F(t("f.name"), name), F(t("f.lengthMm"), len), F(t("f.widthMm"), wid), F(t("f.quantity"), qty), F(t("f.material"), "18 mm", { sel: 1 })] });
+    const layForm = { kind: "form", title: t("nav.layout"), fields: [F(t("lay.shape"), t("lay.s.L"), { sel: 1 }), F(t("lay.wallLen", { w: "A" }), "3600"), F(t("lay.wallLen", { w: "B" }), "2800")], buttons: [`+ ${t("lay.window")}`, `+ ${t("lay.door")}`] };
+    const opening = (o) => ({
+      kind: "form", title: t(o.type === "door" ? "lay.door" : "lay.window"), plan: o,
+      fields: [F(t("lay.wall"), o.wallId, { sel: 1 }), F(t("lay.from"), fmt(o.from)), F(t("lay.width"), fmt(o.width)), ...(o.type === "door" ? [] : [F(t("lay.sill"), fmt(o.sill))]), F(t("lay.height"), fmt(o.height))],
+    });
+    const win = opening({ type: "window", wallId: "B", wall: 2800, from: 600, width: 1200, sill: 1000, height: 1200 });
+    const door = opening({ type: "door", wallId: "A", wall: 3600, from: 2400, width: 900, sill: 0, height: 2050 });
+    const warn = (key, o) => ({ ...o, warn: t(key, { name: cabType("tall"), wall: o.fields[0].v }) });
+    const S = (scene, hit, hl = []) => ({ scene, hit, hl });
+    return {
+      start: [S({ kind: "nav" }, ["materials"]), S({ kind: "top" }, ["cabinet"]), S(cab, [1, "submit"]), S({ kind: "nav" }, ["plan"]), S({ kind: "top" }, ["export"])],
+      table: [S({ kind: "top" }, ["cabinet"]), S(table, [1, 0]), S(table, [2, 3]), S(table, [4]), S(table, [5]), S(table, [6]), S(table, ["submit"])],
+      cabinet: [S({ kind: "top" }, ["cabinet"]), S(cab, [1, 0]), S(cab, [2, 3, 4]), S(cab, [5, 6, 7]), S(cab, [8]), S(cab, [9]), S(cab, [10]), S(cab, ["submit"]), S({ kind: "nav" }, ["view3d"])],
+      bed: [S({ kind: "top" }, ["part"]), S(part(t("help.bed.side"), "2036", "250", "2"), [0, 1, 2, 3]), S(part(t("help.bed.side"), "2036", "250", "2"), ["submit"]), S(part(t("help.bed.foot"), "1600", "250", "1"), [0, 1, 2, 3]), S(part(t("help.bed.head"), "1636", "900", "1"), [0, 1, 2, 3]), S({ kind: "nav" }, ["plan"])],
+      window: [S({ kind: "nav" }, ["layout"]), S(layForm, [0]), S(layForm, [1, 2]), S(layForm, ["b0"]), S(win, [0]), S(win, [1], ["from"]), S(win, [2, 4], ["width", "height"]), S(win, [3], ["sill"]), S(warn("lay.w.window", win), ["warn"])],
+      door: [S({ kind: "nav" }, ["layout"]), S(layForm, ["b1"]), S(door, [0]), S(door, [1], ["from"]), S(door, [2, 3], ["width", "height"]), S(warn("lay.w.door", door), ["warn"])],
+    };
+  }
+
+  function helpScene(step) {
+    const sc = step.scene;
+    const hit = (k) => step.hit.includes(k);
+    const cls = (k) => (hit(k) ? " hg-hit" : "");
+    if (sc.kind === "top") {
+      const items = [["part", "i-plus", t("top.part")], ["cabinet", "i-kitchen", t("top.cabinet")], ["export", "i-export", t("top.export")]];
+      return `<div class="hg-page"><div class="hg-top">${items.map(([k, ic, l]) => `<span class="hg-btn${cls(k)}" data-k="${k}"><svg><use href="#${ic}"/></svg>${esc(l)}</span>`).join("")}<span class="hg-btn" data-k="help"><svg><use href="#i-help"/></svg></span></div><div class="hg-ghost"></div><div class="hg-ghost short"></div></div>`;
+    }
+    if (sc.kind === "nav") {
+      const items = ["plan", "parts", "kitchen", "layout", "view3d", "drill", "materials"];
+      return `<div class="hg-page nav"><div class="hg-nav">${items.map((k) => `<span class="hg-nav-i${cls(k)}" data-k="${k}">${esc(t("nav." + k))}</span>`).join("")}</div><div><div class="hg-ghost"></div><div class="hg-ghost short"></div><div class="hg-ghost"></div></div></div>`;
+    }
+    const fields = sc.fields.map((f, i) => `<div class="hg-f${cls(i)}" data-k="${i}"><span>${esc(f.l)}</span><b class="${f.sel ? "sel" : ""}${hit(i) ? " hg-v" : ""}">${esc(f.v)}</b></div>`).join("");
+    const btns = (sc.buttons || []).map((b, i) => `<span class="hg-btn${cls("b" + i)}" data-k="b${i}">${esc(b)}</span>`).join("");
+    const plan = sc.plan ? `<div class="hg-plan">${helpPlanSvg(sc.plan, step.hl)}</div>` : "";
+    return `<div class="hg-page form${sc.plan ? " with-plan" : ""}"><div class="hg-form"><div class="hg-ftitle">${esc(sc.title)}</div><div class="hg-fields${sc.fields.length > 6 ? " three" : ""}">${fields}</div>
+      ${btns ? `<div class="hg-btns">${btns}</div>` : ""}
+      ${sc.warn ? `<div class="hg-warn${cls("warn")}" data-k="warn">⚠ ${esc(sc.warn)}</div>` : ""}
+      ${sc.submit ? `<div class="hg-foot"><span class="hg-btn primary${cls("submit")}" data-k="submit">${esc(sc.submit)}</span></div>` : ""}</div>${plan}</div>`;
+  }
+
+  function helpInfo() {
+    return `<ol style="margin:0;padding-left:20px;display:grid;gap:6px">
+        ${["s1", "s2", "s3", "s4", "s5"].map((k) => `<li>${t("help." + k)}</li>`).join("")}
+      </ol>
+      <h3 style="margin:18px 0 6px;font-size:15px">${t("help.assumptions")}</h3>
+      <ul style="margin:0;padding-left:20px;display:grid;gap:4px" class="muted">
+        ${["a1", "a2", "a3", "a4"].map((k) => `<li>${t("help." + k)}</li>`).join("")}
+      </ul>
+      <h3 style="margin:18px 0 6px;font-size:15px">${t("help.keyboard")}</h3>
+      <p class="muted" style="margin:0">${t("help.keys")}</p>`;
+  }
+
+  function helpDialog(startTab = "start") {
+    const guides = helpGuides();
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const { backdrop } = openModal({
       title: t("help.title"),
       wide: true,
-      body: `
-        <ol style="margin:0;padding-left:20px;display:grid;gap:6px">
-          ${["s1", "s2", "s3", "s4", "s5"].map((k) => `<li>${t("help." + k)}</li>`).join("")}
-        </ol>
-        <h3 style="margin:18px 0 6px;font-size:15px">${t("help.assumptions")}</h3>
-        <ul style="margin:0;padding-left:20px;display:grid;gap:4px" class="muted">
-          ${["a1", "a2", "a3", "a4"].map((k) => `<li>${t("help." + k)}</li>`).join("")}
-        </ul>
-        <h3 style="margin:18px 0 6px;font-size:15px">${t("help.keyboard")}</h3>
-        <p class="muted" style="margin:0">${t("help.keys")}</p>`,
+      body: `<div class="seg hg-tabs" role="tablist">${HELP_TABS.map((k) => `<button type="button" class="chip" role="tab" data-hg-tab="${k}">${esc(t("help.tab." + k))}</button>`).join("")}</div><div class="hg-body"></div>`,
     });
+    const body = $(".hg-body", backdrop);
+    let tab = startTab;
+    let i = 0;
+    let playing = !reduce;
+    let timers = [];
+    let cursorAt = null;
+    const clear = () => { timers.forEach(clearTimeout); timers = []; };
+    const later = (fn, ms) => timers.push(setTimeout(() => { if (document.body.contains(body)) fn(); else clear(); }, ms));
+
+    function showStep() {
+      clear();
+      const steps = guides[tab];
+      const step = steps[i];
+      const stage = $(".hg-stage", body);
+      stage.querySelector(".hg-scene").innerHTML = helpScene(step);
+      $(".hg-say", body).innerHTML = `<span class="hg-num">${i + 1}</span><span>${t(`help.g.${tab}.${i + 1}`)}</span>`;
+      $(".hg-count", body).textContent = t("help.stepOf", { i: i + 1, n: steps.length });
+      body.querySelectorAll(".hg-list li").forEach((li, n) => li.classList.toggle("on", n === i));
+      $("[data-hg=play]", body).textContent = playing ? "⏸ " + t("help.pause") : "▶ " + t("help.play");
+      $("[data-hg=prev]", body).disabled = i === 0;
+      $("[data-hg=next]", body).disabled = i === steps.length - 1;
+      const cur = $(".hg-cursor", stage);
+      const target = stage.querySelector(".hg-hit");
+      const sr = stage.getBoundingClientRect();
+      const pos = (el) => { const r = el.getBoundingClientRect(); return [r.left - sr.left + Math.min(r.width * 0.6, 60), r.top - sr.top + r.height * 0.6]; };
+      const tap = () => stage.querySelectorAll(".hg-hit").forEach((el) => el.classList.add("hg-tap"));
+      if (!target) { cur.style.opacity = "0"; return; }
+      const to = pos(target);
+      cur.style.opacity = "1";
+      if (reduce || !cursorAt) {
+        cur.style.transition = "none";
+        cur.style.left = (reduce ? to[0] : sr.width * 0.5) + "px";
+        cur.style.top = (reduce ? to[1] : sr.height + 10) + "px";
+        void cur.offsetWidth;
+      }
+      cur.style.transition = "";
+      if (reduce) tap();
+      else {
+        requestAnimationFrame(() => { cur.style.left = to[0] + "px"; cur.style.top = to[1] + "px"; });
+        later(() => { cur.classList.remove("click"); void cur.offsetWidth; cur.classList.add("click"); tap(); }, 950);
+      }
+      cursorAt = to;
+      if (playing) later(() => { if (i < steps.length - 1) { i++; showStep(); } else { playing = false; $("[data-hg=play]", body).textContent = "▶ " + t("help.play"); } }, 5200);
+    }
+
+    function showTab(k) {
+      clear();
+      tab = k;
+      i = 0;
+      cursorAt = null;
+      backdrop.querySelectorAll("[data-hg-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.hgTab === k); b.setAttribute("aria-selected", b.dataset.hgTab === k ? "true" : "false"); });
+      if (k === "info") { body.innerHTML = helpInfo(); return; }
+      const n = guides[k].length;
+      body.innerHTML = `
+        <div class="hg-stage" aria-hidden="true"><div class="hg-scene"></div><svg class="hg-cursor" viewBox="0 0 24 24"><path d="M4 2l15 9.5-6.6 1.4 3.9 7.2-2.9 1.5-3.9-7.3L4.6 18z" fill="#fff" stroke="#0b1020" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+        <p class="hg-say" aria-live="polite"></p>
+        <div class="hg-ctrl">
+          <button type="button" class="btn" data-hg="prev">◀ ${esc(t("help.prev"))}</button>
+          <button type="button" class="btn" data-hg="play"></button>
+          <button type="button" class="btn primary" data-hg="next">${esc(t("help.next"))} ▶</button>
+          <span class="muted small hg-count"></span>
+        </div>
+        <ol class="hg-list">${Array.from({ length: n }, (_, s) => `<li data-hg-step="${s}">${t(`help.g.${k}.${s + 1}`)}</li>`).join("")}</ol>`;
+      $("[data-hg=prev]", body).addEventListener("click", () => { if (i > 0) { i--; showStep(); } });
+      $("[data-hg=next]", body).addEventListener("click", () => { if (i < n - 1) { i++; showStep(); } });
+      $("[data-hg=play]", body).addEventListener("click", () => { playing = !playing; if (playing && i === n - 1) { i = 0; } showStep(); });
+      body.querySelectorAll("[data-hg-step]").forEach((li) => li.addEventListener("click", () => { i = Number(li.dataset.hgStep); showStep(); }));
+      showStep();
+    }
+
+    backdrop.querySelectorAll("[data-hg-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.hgTab)));
+    showTab(HELP_TABS.includes(tab) ? tab : "start");
   }
 
   // ------------------------------------------------------------------ export
@@ -2106,7 +2274,24 @@
     if (w.code === "aisle") return t("lay.w.aisle", { aisle: fmt(w.aisle), min: fmt(w.min) });
     if (w.code === "window") return t("lay.w.window", { name: w.name, wall: w.wall });
     if (w.code === "door") return t("lay.w.door", { name: w.name, wall: w.wall });
+    if (w.code === "openOut") return t("lay.w.openOut", { type: t(w.type === "door" ? "lay.door" : "lay.window"), wall: w.wall, over: fmt(w.over) });
     return w.code;
+  }
+
+  /** Splits a name into at most maxLines lines of maxCh characters (long words are cut, the last line gets an ellipsis). */
+  function wrapLines(text, maxCh, maxLines) {
+    const out = [];
+    let cur = "";
+    const push = () => { if (cur) out.push(cur); cur = ""; };
+    for (let w of String(text).split(/\s+/).filter(Boolean)) {
+      while (w.length > maxCh) { push(); out.push(w.slice(0, maxCh)); w = w.slice(maxCh); }
+      if (!cur) cur = w;
+      else if ((cur + " " + w).length <= maxCh) cur += " " + w;
+      else { push(); cur = w; }
+    }
+    push();
+    if (out.length > maxLines) { out.length = maxLines; out[maxLines - 1] = out[maxLines - 1].slice(0, Math.max(1, maxCh - 1)) + "…"; }
+    return out.length ? out : [""];
   }
 
   function renderLayout() {
@@ -2119,9 +2304,9 @@
     }
     const res = Layout.computeLayout(cabs, L);
     const walls = Layout.WALLS_OF[L.shape];
-    const pad = 450;
-    const vb = [-pad, -pad - 150, res.bounds.w + pad * 2, res.bounds.h + pad * 2 + 150];
     const fs = Math.max(70, Math.min(130, res.bounds.w / 45));
+    const pad = Math.max(450, res.openings.length ? Math.round(360 + 4.4 * fs) : 0);
+    const vb = [-pad, -pad - 150, res.bounds.w + pad * 2, res.bounds.h + pad * 2 + 150];
     const sel = laySel && res.placements[laySel] ? laySel : "";
     let svg = `<defs><pattern id="wallHatch" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="60" height="60" fill="#1e293b"/><line x1="0" y1="0" x2="0" y2="60" stroke="#475569" stroke-width="22"/></pattern></defs>`;
     for (const w of res.walls) {
@@ -2130,13 +2315,27 @@
       svg += `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" fill="url(#wallHatch)" stroke="#94a3b8" stroke-width="6"/>`;
       const len = hz ? w.x2 - w.x1 : w.y2 - w.y1;
       svg += hz
-        ? `<text x="${(w.x1 + w.x2) / 2}" y="${w.id === "A" ? w.y1 - 160 : w.y1 + 220}" fill="#9aa8bd" font-size="${fs}" text-anchor="middle">${esc(t("lay.wallName", { w: w.id }))} · ${fmt(len)} mm</text>`
-        : `<text x="${w.id === "C" ? w.x1 - 170 : w.x1 + 170}" y="${(w.y1 + w.y2) / 2}" fill="#9aa8bd" font-size="${fs}" text-anchor="middle" transform="rotate(${w.id === "C" ? -90 : 90} ${w.id === "C" ? w.x1 - 170 : w.x1 + 170} ${(w.y1 + w.y2) / 2})">${esc(t("lay.wallName", { w: w.id }))} · ${fmt(len)} mm</text>`;
+        ? `<text x="${(w.x1 + w.x2) / 2}" y="${w.id === "A" ? w.y1 - 170 : w.y1 + 250}" fill="#e2e8f0" font-size="${fs * 1.2}" font-weight="600" text-anchor="middle">${esc(t("lay.wallName", { w: w.id }))} · ${fmt(len)} mm</text>`
+        : `<text x="${w.id === "C" ? w.x1 - 170 : w.x1 + 170}" y="${(w.y1 + w.y2) / 2}" fill="#e2e8f0" font-size="${fs * 1.2}" font-weight="600" text-anchor="middle" transform="rotate(${w.id === "C" ? -90 : 90} ${w.id === "C" ? w.x1 - 170 : w.x1 + 170} ${(w.y1 + w.y2) / 2})">${esc(t("lay.wallName", { w: w.id }))} · ${fmt(len)} mm</text>`;
       for (const o of res.openings.filter((x) => x.wall === w.id)) {
-        const col = o.type === "door" ? "#f59e0b" : "#38bdf8";
+        const out = num(o.from) < 0 || num(o.from) + num(o.width) > len + 0.5;
+        const col = out ? "#f87171" : o.type === "door" ? "#f59e0b" : "#38bdf8";
         const orr = hz ? [w.x1 + num(o.from), r[1], num(o.width), 100] : [r[0], w.y1 + num(o.from), 100, num(o.width)];
-        svg += `<rect x="${orr[0]}" y="${orr[1]}" width="${orr[2]}" height="${orr[3]}" fill="${col}" opacity=".75"/>`;
-        svg += `<text x="${orr[0] + orr[2] / 2}" y="${orr[1] + orr[3] / 2 + fs * 0.35}" fill="#0b1020" font-size="${fs * 0.7}" font-weight="700" text-anchor="middle">${esc(t(o.type === "door" ? "lay.door" : "lay.window"))}</text>`;
+        svg += `<rect x="${orr[0]}" y="${orr[1]}" width="${orr[2]}" height="${orr[3]}" fill="${col}" opacity=".85"/>`;
+        // measures written outside the wall: type + size, then start and sill
+        const along = (hz ? w.x1 : w.y1) + num(o.from) + num(o.width) / 2;
+        const d1 = 300 + fs * 1.6;
+        const d2 = d1 + fs * 1.45;
+        const place = (dist, str, size, fill) => {
+          if (w.id === "A") return `<text x="${along}" y="${-dist}" fill="${fill}" font-size="${size}" text-anchor="middle" font-weight="600">${esc(str)}</text>`;
+          if (hz) return `<text x="${along}" y="${w.y1 + dist}" fill="${fill}" font-size="${size}" text-anchor="middle" font-weight="600">${esc(str)}</text>`;
+          const px = w.id === "C" ? w.x1 - dist : w.x1 + dist;
+          return `<text x="${px}" y="${along}" fill="${fill}" font-size="${size}" text-anchor="middle" font-weight="600" transform="rotate(${w.id === "C" ? -90 : 90} ${px} ${along})">${esc(str)}</text>`;
+        };
+        const l2 = o.type === "door" ? t("lay.o.start", { v: fmt(num(o.from)) }) : `${t("lay.o.start", { v: fmt(num(o.from)) })} · ${t("lay.o.sill", { v: fmt(num(o.sill)) })}`;
+        const [first, second] = w.id === "A" ? [d2, d1] : [d1, d2]; // on wall A the text is above the wall, read top-down
+        svg += place(first, `${t(o.type === "door" ? "lay.door" : "lay.window")} ${fmt(num(o.width))} × ${fmt(num(o.height))}`, fs * 1.15, o.type === "door" ? "#fcd34d" : "#7dd3fc");
+        svg += place(second, l2, fs, "#e2e8f0");
       }
     }
     if (L.worktopRun) {
@@ -2157,13 +2356,23 @@
       const [x, y, w, h] = p.rect;
       const hueV = hue(c.id);
       const extra = c.type === "cornerL" && p.rot === 0 ? `<rect x="${x + w - c.depth}" y="${y + h}" width="${c.depth}" height="${c.width - c.depth}" fill="hsla(${hueV},62%,56%,${active ? 0.55 : 0.12})" stroke="rgba(255,255,255,.7)" stroke-width="6"/>` : "";
-      const fsz = Math.max(55, Math.min(110, Math.min(w, h) / 4.5));
+      const fsz = Math.max(50, Math.min(115, Math.min(w, h) / 5.2));
       const vertical = h > w * 1.3;
       const cx = x + w / 2;
       const cy = y + h / 2;
+      const avail = (vertical ? h : w) - 30;
+      const cross = vertical ? w : h;
+      const maxLines = Math.max(1, Math.min(3, Math.floor((cross - fsz * 1.4) / (fsz * 1.1))));
+      const lines = wrapLines(c.name, Math.max(4, Math.floor(avail / (fsz * 0.56))), maxLines);
+      const sub = `${fmt(c.width)}${c.appliance ? " · " + t("lay.app." + c.appliance) : ""}`;
+      const blockH = lines.length * fsz * 1.1 + fsz * 0.9;
+      const y0 = cy - blockH / 2 + fsz * 0.8;
+      const txt = lines.map((ln, k) => `<text x="${cx}" y="${y0 + k * fsz * 1.1}" fill="#fff" font-size="${fsz}" font-weight="700" text-anchor="middle" stroke="rgba(8,12,24,.55)" stroke-width="${fsz * 0.14}" paint-order="stroke" stroke-linejoin="round">${esc(ln)}</text>`).join("")
+        + `<text x="${cx}" y="${y0 + lines.length * fsz * 1.1}" fill="#fff" font-size="${fsz * 0.85}" font-weight="600" text-anchor="middle" stroke="rgba(8,12,24,.55)" stroke-width="${fsz * 0.12}" paint-order="stroke" stroke-linejoin="round">${esc(sub)}</text>`;
+      const clipId = "lc" + order.indexOf(p);
       svg += `<g class="lay-cab${active ? " active" : ""}${c.id === sel ? " sel" : ""}" data-id="${esc(c.id)}">${extra}
         <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="hsla(${hueV},62%,56%,${active ? 0.6 : 0.1})" stroke="${c.id === sel ? "#fde68a" : "rgba(255,255,255,.8)"}" stroke-width="${c.id === sel ? 18 : 6}" ${active ? "" : 'stroke-dasharray="30 20"'}/>
-        ${active ? `<text x="${cx}" y="${cy}" fill="#fff" font-size="${fsz}" font-weight="700" text-anchor="middle" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ""}>${esc(c.name)}</text><text x="${cx}" y="${cy + fsz * 1.1}" fill="rgba(255,255,255,.8)" font-size="${fsz * 0.8}" text-anchor="middle" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ""}>${fmt(c.width)}${c.appliance ? " · " + esc(t("lay.app." + c.appliance)) : ""}</text>` : ""}
+        ${active ? `<clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#${clipId})"><g ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ""}>${txt}</g></g>` : ""}
       </g>`;
     }
     const tri = res.triangle;
@@ -2199,13 +2408,17 @@
           <div class="muted small">${t("lay.openings")}</div>
           <div class="openings">${L.openings.map((o, i) => `
             <div class="opening" data-i="${i}">
-              <select data-o="wall">${walls.filter((w) => w !== "I").map((w) => `<option ${o.wall === w ? "selected" : ""}>${w}</option>`).join("")}</select>
-              <select data-o="type"><option value="window" ${o.type !== "door" ? "selected" : ""}>${t("lay.window")}</option><option value="door" ${o.type === "door" ? "selected" : ""}>${t("lay.door")}</option></select>
-              <button type="button" class="icon-btn" data-o-del aria-label="${esc(t("btn.delete"))}"><svg><use href="#i-close"/></svg></button>
-              <input data-o="from" inputmode="decimal" value="${num(o.from)}" title="${esc(t("lay.from"))}" aria-label="${esc(t("lay.from"))}">
-              <input data-o="width" inputmode="decimal" value="${num(o.width)}" title="${esc(t("lay.width"))}" aria-label="${esc(t("lay.width"))}">
-              ${o.type === "door" ? "<span></span>" : `<input data-o="sill" inputmode="decimal" value="${num(o.sill)}" title="${esc(t("lay.sill"))}" aria-label="${esc(t("lay.sill"))}">`}
-              <input data-o="height" inputmode="decimal" value="${num(o.height)}" title="${esc(t("lay.height"))}" aria-label="${esc(t("lay.height"))}">
+              <div class="op-head">
+                <select data-o="type" aria-label="${esc(t("lay.openings"))}"><option value="window" ${o.type !== "door" ? "selected" : ""}>${t("lay.window")}</option><option value="door" ${o.type === "door" ? "selected" : ""}>${t("lay.door")}</option></select>
+                <label class="op-wall">${t("lay.wall")}<select data-o="wall">${walls.filter((w) => w !== "I").map((w) => `<option ${o.wall === w ? "selected" : ""}>${w}</option>`).join("")}</select></label>
+                <button type="button" class="icon-btn" data-o-del aria-label="${esc(t("btn.delete"))}"><svg><use href="#i-close"/></svg></button>
+              </div>
+              <div class="op-grid">
+                <label>${t("lay.from")}<input data-o="from" inputmode="decimal" value="${num(o.from)}"></label>
+                <label>${t("lay.width")}<input data-o="width" inputmode="decimal" value="${num(o.width)}"></label>
+                ${o.type === "door" ? "" : `<label>${t("lay.sill")}<input data-o="sill" inputmode="decimal" value="${num(o.sill)}"></label>`}
+                <label>${t("lay.height")}<input data-o="height" inputmode="decimal" value="${num(o.height)}"></label>
+              </div>
             </div>`).join("")}
             <p class="hint small" style="margin:0">${t("lay.openHint")}</p>
             <div class="seg"><button type="button" class="btn" data-add-open="window">+ ${t("lay.window")}</button><button type="button" class="btn" data-add-open="door">+ ${t("lay.door")}</button></div>

@@ -79,3 +79,11 @@ test("corner unit that does not reach the corner is reported", () => {
   const r = Layout.computeLayout([cab("a", "base", 600, "A"), cab("k", "cornerBlind", 1100, "A"), cab("b", "base", 600, "B")], { shape: "L", walls: { A: 2600 } });
   assert.deepEqual(r.warnings.find((w) => w.code === "cornerGap"), { code: "cornerGap", wall: "B", name: "k", gap: 900 });
 });
+
+test("an opening that sticks out of its wall gives a warning", () => {
+  const cab = [{ id: "a", name: "A", type: "base", width: 600, depth: 560, height: 720, legs: 100, wall: "A" }];
+  const ok = Layout.computeLayout(cab, { shape: "straight", walls: { A: 3000 }, openings: [{ wall: "A", type: "window", from: 500, width: 1000, sill: 1000, height: 1000 }] });
+  assert.equal(ok.warnings.filter((w) => w.code === "openOut").length, 0);
+  const bad = Layout.computeLayout(cab, { shape: "straight", walls: { A: 3000 }, openings: [{ wall: "A", type: "door", from: 2500, width: 900, sill: 0, height: 2000 }] });
+  assert.deepEqual(bad.warnings.filter((w) => w.code === "openOut").map((w) => w.over), [400]);
+});
