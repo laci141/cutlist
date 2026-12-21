@@ -1127,7 +1127,7 @@
     const body = $(".hg-body", backdrop);
     let tab = startTab;
     let i = 0;
-    let playing = !reduce;
+    let playing = false; // step by step with the arrows; Play runs it slowly on its own
     let timers = [];
     let cursorAt = null;
     const clear = () => { timers.forEach(clearTimeout); timers = []; };
@@ -1142,6 +1142,7 @@
       $(".hg-say", body).innerHTML = `<span class="hg-num">${i + 1}</span><span>${t(`help.g.${tab}.${i + 1}`)}</span>`;
       $(".hg-count", body).textContent = t("help.stepOf", { i: i + 1, n: steps.length });
       body.querySelectorAll(".hg-list li").forEach((li, n) => li.classList.toggle("on", n === i));
+      body.querySelectorAll(".hg-dot").forEach((d, n) => { d.classList.toggle("on", n === i); d.classList.toggle("done", n < i); d.setAttribute("aria-current", n === i ? "step" : "false"); });
       $("[data-hg=play]", body).textContent = playing ? "⏸ " + t("help.pause") : "▶ " + t("help.play");
       $("[data-hg=prev]", body).disabled = i === 0;
       $("[data-hg=next]", body).disabled = i === steps.length - 1;
@@ -1163,10 +1164,10 @@
       if (reduce) tap();
       else {
         requestAnimationFrame(() => { cur.style.left = to[0] + "px"; cur.style.top = to[1] + "px"; });
-        later(() => { cur.classList.remove("click"); void cur.offsetWidth; cur.classList.add("click"); tap(); }, 950);
+        later(() => { cur.classList.remove("click"); void cur.offsetWidth; cur.classList.add("click"); tap(); }, 1500);
       }
       cursorAt = to;
-      if (playing) later(() => { if (i < steps.length - 1) { i++; showStep(); } else { playing = false; $("[data-hg=play]", body).textContent = "▶ " + t("help.play"); } }, 5200);
+      if (playing) later(() => { if (i < steps.length - 1) { i++; showStep(); } else { playing = false; $("[data-hg=play]", body).textContent = "▶ " + t("help.play"); } }, 8000);
     }
 
     function showTab(k) {
@@ -1179,22 +1180,32 @@
       const n = guides[k].length;
       body.innerHTML = `
         <div class="hg-stage" aria-hidden="true"><div class="hg-scene"></div><svg class="hg-cursor" viewBox="0 0 24 24"><path d="M4 2l15 9.5-6.6 1.4 3.9 7.2-2.9 1.5-3.9-7.3L4.6 18z" fill="#fff" stroke="#0b1020" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+        <div class="hg-dots" role="group" aria-label="${esc(t("help.steps"))}">${Array.from({ length: n }, (_, s) => `<button type="button" class="hg-dot" data-hg-dot="${s}" aria-label="${esc(t("help.stepOf", { i: s + 1, n }))}">${s + 1}</button>`).join("")}</div>
         <p class="hg-say" aria-live="polite"></p>
         <div class="hg-ctrl">
-          <button type="button" class="btn" data-hg="prev">◀ ${esc(t("help.prev"))}</button>
+          <button type="button" class="btn hg-arrow" data-hg="prev" aria-label="${esc(t("help.prev"))}">◀ ${esc(t("help.prev"))}</button>
+          <button type="button" class="btn primary hg-arrow" data-hg="next" aria-label="${esc(t("help.next"))}">${esc(t("help.next"))} ▶</button>
           <button type="button" class="btn" data-hg="play"></button>
-          <button type="button" class="btn primary" data-hg="next">${esc(t("help.next"))} ▶</button>
           <span class="muted small hg-count"></span>
         </div>
+        <p class="muted small" style="margin:6px 0 0">${t("help.keysHint")}</p>
         <ol class="hg-list">${Array.from({ length: n }, (_, s) => `<li data-hg-step="${s}">${t(`help.g.${k}.${s + 1}`)}</li>`).join("")}</ol>`;
-      $("[data-hg=prev]", body).addEventListener("click", () => { if (i > 0) { i--; showStep(); } });
-      $("[data-hg=next]", body).addEventListener("click", () => { if (i < n - 1) { i++; showStep(); } });
+      $("[data-hg=prev]", body).addEventListener("click", () => { playing = false; if (i > 0) { i--; showStep(); } });
+      $("[data-hg=next]", body).addEventListener("click", () => { playing = false; if (i < n - 1) { i++; showStep(); } });
       $("[data-hg=play]", body).addEventListener("click", () => { playing = !playing; if (playing && i === n - 1) { i = 0; } showStep(); });
-      body.querySelectorAll("[data-hg-step]").forEach((li) => li.addEventListener("click", () => { i = Number(li.dataset.hgStep); showStep(); }));
+      body.querySelectorAll("[data-hg-step]").forEach((li) => li.addEventListener("click", () => { playing = false; i = Number(li.dataset.hgStep); showStep(); }));
+      body.querySelectorAll("[data-hg-dot]").forEach((d) => d.addEventListener("click", () => { playing = false; i = Number(d.dataset.hgDot); showStep(); }));
       showStep();
     }
 
     backdrop.querySelectorAll("[data-hg-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.hgTab)));
+    backdrop.addEventListener("keydown", (e) => {
+      if (tab === "info" || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+      if (e.target.closest && e.target.closest("input, select, textarea")) return;
+      e.preventDefault();
+      const btn = $(`[data-hg=${e.key === "ArrowRight" ? "next" : "prev"}]`, body);
+      if (btn && !btn.disabled) btn.click();
+    });
     showTab(HELP_TABS.includes(tab) ? tab : "start");
   }
 
@@ -2563,7 +2574,9 @@
   /** Part drawing: outline, holes by colour, every x above and every y left of the part (close values stagger into rows). */
   function drillSvg(p) {
     const FS = 13.5;
-    const sc = Math.min(340 / p.w, 440 / p.h);
+    const nY = new Set(p.holes.map((q) => Math.round(q.y * 10))).size;
+    const HALF = (FS + 6) / 2; // y labels alternate between two columns, so neighbours need only half a line
+    const sc = Math.min(340 / p.w, Math.max(440, nY * HALF * 1.3) / p.h); // many holes: taller drawing
     const w = p.w * sc;
     const h = p.h * sc;
     const r1 = (v) => Math.round(v * 10) / 10;
@@ -2572,9 +2585,10 @@
     const ys = uniq(p.holes.map((q) => q.y));
     const tw = (v) => fmt(v, 1).length * FS * 0.56 + 8;
     const xRows = staggerRows(xs.map((x) => ({ pos: x * sc, size: tw(x) })), 3);
-    const yRows = staggerRows(ys.map((y) => ({ pos: y * sc, size: FS })), 2);
+    const yCol = ys.map((_, k) => k % 2); // even values in the column next to the part, odd ones one column further out
+    const yColW = Math.max(...ys.map(tw), 40) + 34;
     const padT = 56 + Math.max(0, ...xRows) * 19;
-    const padL = 82 + Math.max(0, ...yRows) * 56;
+    const padL = 124 + (ys.length > 1 ? yColW : 0);
     const padR = 24;
     const padB = 58;
     const X = (v) => padL + v * sc;
@@ -2589,12 +2603,17 @@
       out += `<line x1="${X(x)}" y1="${ly + 4}" x2="${X(x)}" y2="${padT}" stroke="${ink}" stroke-width=".8"/>`;
       out += text(X(x), ly, fmt(x, 1), 'text-anchor="middle"');
     });
+    // label heights: in order, at least HALF apart (so FS + 6 within a column), kept inside the part height
+    const ly = ys.map((y) => Y(y));
+    for (let k = 1; k < ly.length; k++) ly[k] = Math.max(ly[k], ly[k - 1] + HALF);
+    for (let k = ly.length - 1; k >= 0; k--) ly[k] = Math.min(ly[k], k === ly.length - 1 ? padT + h : ly[k + 1] - HALF);
+    const bendX = padL - 18;
     ys.forEach((y, k) => {
-      const lx = padL - 12 - yRows[k] * 56;
+      const lx = bendX - 6 - yCol[k] * yColW;
       const xMax = Math.max(...p.holes.filter((q) => r1(q.y) === y).map((q) => q.x));
       out += `<line x1="${padL}" y1="${Y(y)}" x2="${X(xMax)}" y2="${Y(y)}" stroke="rgba(170,185,215,.4)" stroke-dasharray="2 4"/>`;
-      out += `<line x1="${lx + 4}" y1="${Y(y)}" x2="${padL}" y2="${Y(y)}" stroke="${ink}" stroke-width=".8"/>`;
-      out += text(lx, Y(y) + 4.5, fmt(y, 1), 'text-anchor="end"');
+      out += `<polyline class="dlead" points="${lx + 4},${ly[k]} ${bendX},${ly[k]} ${padL - 2},${Y(y)}" fill="none" stroke="${ink}" stroke-width=".8"/>`;
+      out += text(lx, ly[k] + 4.5, fmt(y, 1), 'text-anchor="end"');
     });
     // overall size: width below, height at the far left
     const by = padT + h + 24;

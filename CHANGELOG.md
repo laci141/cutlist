@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21 (3)
+
+### Changed
+- Drilling plan: y values alternate between two columns (even next to the part, odd one column further out) with a wider gap; close values move down with a bent leader line, and parts with many holes get a taller drawing, so no label overlaps another label or line.
+- Help: steps go one at a time with the arrow buttons or the ← → keys, numbered step dots let you jump to any step, the pointer moves slower, and Play runs slowly only when you press it.
+
 ## 2026-12-21 (2)
 
 ### Added

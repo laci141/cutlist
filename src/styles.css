@@ -538,7 +538,7 @@ body.print-drill .drill-svg .dlab { stroke: none; }
 .hg-tabs { flex-wrap: wrap; margin-bottom: 12px; }
 .hg-stage { position: relative; min-height: 300px; border: 1px solid var(--line); border-radius: 14px; background: rgba(11, 16, 32, 0.55); overflow: hidden; }
 .hg-scene { position: relative; padding: 14px; }
-.hg-cursor { position: absolute; left: 50%; top: 110%; width: 26px; height: 26px; z-index: 5; pointer-events: none; transition: left 0.85s cubic-bezier(.4, 0, .2, 1), top 0.85s cubic-bezier(.4, 0, .2, 1), opacity 0.2s; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.hg-cursor { position: absolute; left: 50%; top: 110%; width: 26px; height: 26px; z-index: 5; pointer-events: none; transition: left 1.35s cubic-bezier(.4, 0, .2, 1), top 1.35s cubic-bezier(.4, 0, .2, 1), opacity 0.2s; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
 .hg-cursor.click { animation: hgClick 0.35s ease; }
 @keyframes hgClick { 50% { transform: scale(0.78); } }
 .hg-page { height: 100%; display: grid; align-content: start; gap: 10px; }
@@ -570,6 +570,12 @@ body.print-drill .drill-svg .dlab { stroke: none; }
 @keyframes hgPulse { 50% { box-shadow: 0 0 0 7px rgba(253, 230, 138, 0.16); } }
 .hg-v { color: transparent; }
 .hg-tap .hg-v, .hg-tap.hg-v { color: #fff6c9; transition: color 0.4s 0.15s; }
+.hg-dots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.hg-dot { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: #cbd5e1; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.hg-dot:hover, .hg-dot:focus-visible { background: rgba(255, 255, 255, 0.12); }
+.hg-dot.done { background: rgba(34, 197, 94, 0.18); border-color: rgba(34, 197, 94, 0.5); color: #bbf7d0; }
+.hg-dot.on { background: #fde68a; border-color: #fde68a; color: #1e1b4b; box-shadow: 0 0 0 4px rgba(253, 230, 138, 0.2); }
+.hg-arrow { font-size: 15px; padding: 10px 18px; }
 .hg-say { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 10px; font-size: 16px; line-height: 1.45; min-height: 3em; }
 .hg-num { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #fde68a; color: #1e1b4b; font-weight: 800; font-size: 14px; }
 .hg-ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
