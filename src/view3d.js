@@ -224,12 +224,12 @@ export function createViewer(container, kitchen, opts = {}) {
     box(g, 0, yb, zb, th.sideL, H, D, m("sideL"), tag(sameSides ? "side" : "sideL", 1, [-1, 0, 0]));
     box(g, W - th.sideR, yb, zb, th.sideR, H, D, m("sideR"), tag(sameSides ? "side" : "sideR", sameSides ? 2 : 1, [1, 0, 0]));
     const iw = W - th.sideL - th.sideR;
-    box(g, th.sideL, yb, zb, iw, th.body, D, m("body"), tag("bottom", 1, [0, -1, 0]));
+    box(g, th.sideL, yb, zb, iw, th.bottom, D, m("bottom"), tag("bottom", 1, [0, -1, 0]));
     if (cab.floor) {
-      box(g, th.sideL, yb + H - th.body, -100, iw, th.body, 100, m("body"), tag("topRail", 1, [0, 1, 0.6]));
-      box(g, th.sideL, yb + H - th.body, zb, iw, th.body, 100, m("body"), tag("topRail", 2, [0, 1, -0.6]));
+      box(g, th.sideL, yb + H - th.top, -100, iw, th.top, 100, m("top"), tag("topRail", 1, [0, 1, 0.6]));
+      box(g, th.sideL, yb + H - th.top, zb, iw, th.top, 100, m("top"), tag("topRail", 2, [0, 1, -0.6]));
     } else {
-      box(g, th.sideL, yb + H - th.body, zb, iw, th.body, D, m("body"), tag("top", 1, [0, 1, 0]));
+      box(g, th.sideL, yb + H - th.top, zb, iw, th.top, D, m("top"), tag("top", 1, [0, 1, 0]));
     }
     const loose = cab.shelves;
     const shelves = loose + (cab.type === "tall" || cab.type === "wardrobe" ? 1 : 0);
@@ -311,9 +311,9 @@ export function createViewer(container, kitchen, opts = {}) {
     const th = cab.thick;
     const m = (role) => material(cab.boards[role], role);
     const legLen = W - D; // leg along wall B, in front of the A part
-    box(g, W - D, L, 0, D, th.body, legLen, m("body"));
+    box(g, W - D, L, 0, D, th.bottom, legLen, m("bottom"));
     box(g, W - D, L, legLen - th.sideR, D, H, th.sideR, m("sideR"));
-    box(g, W - D, L + H - th.body, 0, D, th.body, 100, m("body"));
+    box(g, W - D, L + H - th.top, 0, D, th.top, 100, m("top"));
     box(g, W, L + 2, -D, th.back, H - 4, W, m("back"));
     const pivot = new THREE.Group();
     pivot.position.set((W - D) * MM, 0, (legLen - cab.gap / 2) * MM);

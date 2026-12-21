@@ -171,7 +171,7 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 }
 .icon-btn { padding: 8px; }
 .role-head { margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
-.role-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 0.7fr); gap: 10px; align-items: center; margin-bottom: 8px; }
+.role-row { display: grid; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 0.7fr); gap: 10px; align-items: center; margin-bottom: 8px; }
 .role-lbl { font-size: 13px; }
 .role-lbl small { display: block; color: var(--muted); font-size: 11px; }
 .role-lbl label { display: inline-flex; gap: 6px; align-items: center; }
@@ -203,7 +203,7 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .drill-card header { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin-bottom: 6px; }
 .drill-svg { width: 100%; height: auto; display: block; }
 .drill-table { font-size: 12px; }
-.drill-table td, .drill-table th { padding: 4px 6px; white-space: normal; }
+.drill-table td, .drill-table th { white-space: normal; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .legend-row { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin: 12px 0 0; }
 .drill-cab h2 { margin: 0 0 12px; }
@@ -513,3 +513,17 @@ tr.group-row td { color: var(--accent); font-weight: 600; background: rgba(56, 1
 .fit-panel .grid { flex: 1 1 220px; }
 .fit-svg { flex: 0 0 auto; }
 @media (max-width: 640px) { .fit { -webkit-backdrop-filter: blur(11px); backdrop-filter: blur(11px); } .fit-svg { display: none; } }
+
+/* material groups: same / different switch, shelves following the sides */
+.role-row[hidden] { display: none; }
+.role-seg { display: inline-flex; margin-top: 5px; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.role-seg button { font: inherit; font-size: 12px; padding: 3px 10px; background: transparent; color: var(--muted); border: 0; cursor: pointer; }
+.role-seg button.sel { background: rgba(74, 222, 128, .28); color: var(--text); }
+.role-follow { display: flex; gap: 6px; align-items: center; margin-top: 5px; font-size: 12px; color: var(--muted); }
+.role-row.follow select { opacity: .5; pointer-events: none; }
+/* drilling drawings: bigger, lighter labels with a dark outline so close numbers stay readable */
+.drill-svg .dlab { paint-order: stroke; stroke: rgba(10, 14, 28, .9); stroke-width: 3px; stroke-linejoin: round; }
+body.print-drill .drill-svg .dlab { stroke: none; }
+.drill-table td, .drill-table th { padding: 6px 12px; }
+.drill-table td:nth-child(2) { white-space: nowrap; }
+.drill-table td.num, .drill-table th.num { text-align: right; min-width: 3em; padding-right: 16px; }

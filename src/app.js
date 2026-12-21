@@ -113,7 +113,8 @@
     { id: "eb-decor", name: t("eb.decor"), thickness: 2, price: 0 },
   ];
   const defaultCabRoles = () => ({ materials: { ...Cutlist.ROLE_DEFAULTS }, edges: { ...Cutlist.EDGE_DEFAULTS }, worktop: false });
-  const BOARD_ROLES = ["sideL", "sideR", "body", "shelf", "back", "front", "worktop", "drawer"];
+  const BOARD_ROLES = ["sideL", "sideR", "bottom", "top", "body", "shelf", "back", "front", "worktop", "drawer"];
+  const EDGE_ROLES = ["sideL", "sideR", "bottom", "top", "body", "shelf", "front", "worktop", "drawer"];
 
   /** Editable copy of the Blum drawer constants (user corrections kept in settings). */
   const drawerSystems = () => {
@@ -551,23 +552,40 @@
     return v;
   }
 
-  /** Door inside view (hinge left, opening right) with the handle holes and measures. */
+  /** Door inside view (hinge left, opening right) with the handle holes and measures. Drawn at 228 × 325 px. */
   function handleSvg(v, wall) {
-    const W = 120, H = 200, sc = H / 720;
+    const W = 90, H = 140, X0 = 6, Y0 = 8, sc = H / 720;
     const top = v.handleTop * sc, side = v.handleSide * sc, sp = v.handleSpacing * sc;
-    const yOf = (y) => (wall ? 10 + H - y : 10 + y);
-    const x1 = 10 + W - side;
-    const holes = v.handleType === "knob" ? [[x1, yOf(top)]] : v.handleOrient === "h" ? [[x1, yOf(top)], [x1 - sp, yOf(top)]] : [[x1, yOf(top)], [x1, yOf(top + sp)]];
-    const dim = (x1a, y1, x2, y2, txt, tx, ty) => `<line x1="${x1a}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#facc15" stroke-dasharray="3 3"/><text x="${tx}" y="${ty}" fill="#facc15" font-size="10" font-weight="700">${txt}</text>`;
-    const edgeY = wall ? 10 + H : 10;
-    return `<svg viewBox="0 0 140 236" width="140" height="236" role="img" aria-label="${esc(t("fit.door"))}">
-      <rect x="10" y="10" width="${W}" height="${H}" rx="3" fill="rgba(148,163,184,.25)" stroke="rgba(255,255,255,.7)"/>
-      ${holes.length === 2 ? `<line x1="${holes[0][0]}" y1="${holes[0][1]}" x2="${holes[1][0]}" y2="${holes[1][1]}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>` : ""}
-      ${holes.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="#f43f5e"/>`).join("")}
-      ${dim(30, edgeY, 30, holes[0][1], fmt(v.handleTop), 14, (edgeY + holes[0][1]) / 2 + 3)}
-      ${v.handleType === "bar" && v.handleOrient !== "h" ? dim(50, edgeY, 50, holes[1][1], fmt(v.handleTop + v.handleSpacing), 34, (edgeY + holes[1][1]) / 2 + 14) : ""}
-      ${(() => { const yl = Math.max(...holes.map((h) => h[1])) + 12; return dim(x1, yl, 10 + W, yl, fmt(v.handleSide), x1 - 22, yl + 4); })()}
-      <text x="70" y="230" fill="#94a3b8" font-size="10" text-anchor="middle">${esc(t("fit.door"))}${wall ? " · " + esc(t("fit.fromBottom")) : ""}</text>
+    const yOf = (y) => (wall ? Y0 + H - y : Y0 + y);
+    const xr = X0 + W;
+    const x1 = xr - side;
+    const bar = v.handleType === "bar";
+    const horiz = v.handleOrient === "h";
+    const holes = v.handleType === "knob" ? [[x1, yOf(top)]] : horiz ? [[x1, yOf(top)], [x1 - sp, yOf(top)]] : [[x1, yOf(top)], [x1, yOf(top + sp)]];
+    const vertical = bar && !horiz;
+    const edgeY = wall ? Y0 + H : Y0;
+    const ink = "#e6ebf5", numc = "#fff1b3";
+    const ln = (xa, ya, xb, yb) => `<line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="${ink}" stroke-width=".7"/>`;
+    // vertical measure line right of the door: from the door edge to a hole, numbered
+    const dimV = (dx, yB, label) => ln(dx, edgeY, dx, yB) + ln(dx - 3, edgeY, dx + 3, edgeY) + ln(dx - 3, yB, dx + 3, yB)
+      + `<text x="${dx + 5}" y="${(edgeY + yB) / 2 + 3}" fill="${numc}" font-size="8.4" font-weight="700">${label}</text>`;
+    const yl = Math.max(...holes.map((h) => h[1])) + 11;
+    const short = (k) => t(k).replace(/\s*\(mm\)/, "");
+    const lines = [
+      `① ${fmt(v.handleTop)}${vertical ? `   ② ${fmt(v.handleTop + v.handleSpacing)}` : ""}`,
+      ...(bar ? [`${short("fit.spacing")} ${fmt(v.handleSpacing)}`] : []),
+      `${short("fit.side")} ${fmt(v.handleSide)}`,
+    ];
+    return `<svg viewBox="0 0 140 200" width="228" height="325" role="img" aria-label="${esc(t("fit.door"))}">
+      <rect x="${X0}" y="${Y0}" width="${W}" height="${H}" rx="2.5" fill="rgba(190,205,230,.28)" stroke="rgba(255,255,255,.9)" stroke-width="1"/>
+      ${holes.length === 2 ? `<line x1="${holes[0][0]}" y1="${holes[0][1]}" x2="${holes[1][0]}" y2="${holes[1][1]}" stroke="#eef1f7" stroke-width="2.6" stroke-linecap="round"/>` : ""}
+      ${holes.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.3" fill="#ff6b6b" stroke="#fff" stroke-width=".7"/>`).join("")}
+      ${dimV(xr + 9, holes[0][1], "①")}
+      ${vertical ? dimV(xr + 26, holes[1][1], "②") : ""}
+      ${ln(x1, yl, xr, yl)}${ln(x1, yl - 3, x1, yl + 3)}${ln(xr, yl - 3, xr, yl + 3)}
+      <text x="${(x1 + xr) / 2}" y="${yl + 10}" fill="${numc}" font-size="8.4" font-weight="700" text-anchor="middle">${fmt(v.handleSide)}</text>
+      <text x="${X0 + W / 2}" y="${Y0 + H + 13}" fill="#cbd5e6" font-size="7" text-anchor="middle">${esc(t("fit.door"))}${wall ? " · " + esc(t("fit.fromBottom")) : ""}</text>
+      ${lines.map((l, k) => `<text x="${X0}" y="${Y0 + H + 27 + k * 12}" fill="${numc}" font-size="8.4" font-weight="700">${esc(l)}</text>`).join("")}
     </svg>`;
   }
 
@@ -578,13 +596,13 @@
     const adj = v.footType === "adjustable" || v.footType === "plinth";
     const legs = [36, 104].map((x) => `<rect x="${x}" y="${y0 + ch}" width="10" height="${L - 6}" fill="#94a3b8"/><rect x="${x - 3}" y="${fl - 6}" width="16" height="6" fill="#64748b"/>`).join("");
     const plinth = v.footType === "plinth" ? `<rect x="22" y="${y0 + ch + 2}" width="104" height="${L - 2}" fill="rgba(56,189,248,.35)" stroke="#38bdf8"/>` : "";
-    return `<svg viewBox="0 0 150 ${fl + 14}" width="150" height="${fl + 14}" role="img" aria-label="${esc(t("fit.legs"))}">
+    return `<svg viewBox="0 0 150 ${fl + 14}" width="244" height="${Math.round((fl + 14) * 1.625)}" role="img" aria-label="${esc(t("fit.legs"))}">
       <rect x="20" y="${y0}" width="110" height="${ch}" fill="rgba(148,163,184,.25)" stroke="rgba(255,255,255,.7)"/>
       ${legs}${plinth}
       <line x1="10" y1="${fl}" x2="140" y2="${fl}" stroke="#cbd5e1"/>
-      <line x1="72" y1="${y0 + ch}" x2="72" y2="${fl}" stroke="#facc15" stroke-dasharray="3 3"/>
-      <text x="76" y="${y0 + ch + L / 2}" fill="#facc15" font-size="10" font-weight="700">${fmt(v.legHeight)}</text>
-      ${adj ? `<text x="76" y="${y0 + ch + L / 2 + 12}" fill="#facc15" font-size="9">(${fmt(v.legMin)}–${fmt(v.legMax)})</text>` : ""}
+      <line x1="72" y1="${y0 + ch}" x2="72" y2="${fl}" stroke="#e6ebf5" stroke-width=".8"/>
+      <text x="76" y="${y0 + ch + L / 2}" fill="#fff1b3" font-size="9" font-weight="700">${fmt(v.legHeight)}</text>
+      ${adj ? `<text x="76" y="${y0 + ch + L / 2 + 12}" fill="#fff1b3" font-size="8.2">(${fmt(v.legMin)}–${fmt(v.legMax)})</text>` : ""}
     </svg>`;
   }
 
@@ -622,7 +640,7 @@
       heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
       ...fitOfForm(form, f, type),
       materials: Object.fromEntries(BOARD_ROLES.map((r) => [r, String(f.get("mat_" + r) || Cutlist.ROLE_DEFAULTS[r])])),
-      edges: Object.fromEntries(Object.keys(Cutlist.EDGE_DEFAULTS).map((r) => [r, String(f.get("eb_" + r) || Cutlist.EDGE_DEFAULTS[r])])),
+      edges: Object.fromEntries(EDGE_ROLES.map((r) => [r, String(f.get("eb_" + r) || Cutlist.EDGE_DEFAULTS[r] || Cutlist.EDGE_DEFAULTS.body)])),
       worktop: f.get("worktop") === "on",
       drawerSystem: ["tandembox", "legrabox", "movento"].includes(f.get("drawerSystem")) ? String(f.get("drawerSystem")) : "none",
       drawerHeight: String(f.get("drawerHeight") || "M"),
@@ -658,25 +676,72 @@
     };
   }
 
-  /** Materials section of the cabinet dialog: board + edge band per role. */
+  /** Which role groups currently share one board + edge band (sides, bottom/top/rails, shelves follow the sides). */
+  const linkFlags = (roles) => {
+    const same = (list) => list.every((r) => roles.materials[r] === roles.materials[list[0]] && roles.edges[r] === roles.edges[list[0]]);
+    return { sides: same(["sideL", "sideR"]), ends: same(["bottom", "top", "body"]), shelf: same(["sideL", "shelf"]) };
+  };
+
+  /** Materials section of the cabinet dialog: board + edge band per role, grouped with a same / different switch. */
   function roleRows(c) {
     const roles = Cutlist.cabinetRoles(c);
-    const row = (r, sub) => `
+    const fl = linkFlags(roles);
+    const seg = (g) => `<span class="seg role-seg" data-seg="${g}"><button type="button" data-link="${g}" data-v="1">${t("link.same")}</button><button type="button" data-link="${g}" data-v="0">${t("link.diff")}</button></span>`;
+    const row = (r, sub, extra = "") => `
       <div class="role-row" data-role="${r}">
-        <div class="role-lbl">${r === "worktop" ? `<label><input type="checkbox" name="worktop" ${c.worktop ? "checked" : ""}> ${t("role.worktop")}</label>` : `<span data-lbl="carcass">${t("role." + r)}</span><span data-lbl="table" hidden>${t("role.table." + r)}</span>`}${sub ? `<small data-lbl="carcass">${t(sub)}</small>` : ""}</div>
+        <div class="role-lbl">${r === "worktop" ? `<label><input type="checkbox" name="worktop" ${c.worktop ? "checked" : ""}> ${t("role.worktop")}</label>` : `<span class="role-name"></span>`}${sub ? `<small data-lbl="carcass">${t(sub)}</small>` : ""}${extra}</div>
         <select name="mat_${r}" aria-label="${esc(t("role." + r))}">${materialOptions(roles.materials[r])}</select>
         ${r === "back"
           ? `<select disabled aria-label="${esc(t("f.edgeBand"))}"><option>${esc(t("cab.noEdge"))}</option></select>`
           : `<select name="eb_${r}" aria-label="${esc(t("f.edgeBand"))}">${bandOptions(roles.edges[r])}</select>`}
       </div>`;
+    const follow = `<label class="role-follow"><input type="checkbox" name="shelfSame" ${fl.shelf ? "checked" : ""}> ${t("role.shelfSame")}</label>`;
     return `
       <div class="role-head">${t("cab.materials")}</div>
-      ${row("sideL")}${row("sideR")}${row("body")}${row("shelf")}${row("back")}${row("front", "role.frontSub")}${row("worktop", "role.worktopSub")}${row("drawer", "role.drawerSub")}
+      <div class="role-box" data-link-sides="${fl.sides ? 1 : 0}" data-link-ends="${fl.ends ? 1 : 0}">
+      ${row("sideL", "", seg("sides"))}${row("sideR")}${row("bottom", "", seg("ends"))}${row("top")}${row("body")}${row("shelf", "", follow)}${row("back")}${row("front", "role.frontSub")}${row("worktop", "role.worktopSub")}${row("drawer", "role.drawerSub")}
+      </div>
       <p class="hint" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn" type="button" data-roles="same">${t("cab.sameAll")}</button>
         <button class="btn" type="button" data-roles="load">${t("cab.loadDefaults")}</button>
         <button class="btn" type="button" data-roles="save">${t("cab.saveDefaults")}</button>
       </p>`;
+  }
+
+  /** Keeps linked roles equal, shows the right rows and names (cabinet or table) and the switch state. */
+  function syncRoles(form) {
+    const box = form.querySelector(".role-box");
+    const table = isTable(form.type.value);
+    const linked = { sides: box.dataset.linkSides === "1", ends: box.dataset.linkEnds === "1" && !table };
+    const shelfSame = Boolean(form.shelfSame && form.shelfSame.checked) && !table;
+    const copy = (from, to) => {
+      form["mat_" + to].value = form["mat_" + from].value;
+      if (form["eb_" + from] && form["eb_" + to]) form["eb_" + to].value = form["eb_" + from].value;
+    };
+    if (linked.sides) copy("sideL", "sideR");
+    if (linked.ends) { copy("bottom", "top"); copy("bottom", "body"); }
+    if (shelfSame) copy("sideL", "shelf");
+    const hideIf = { sideR: linked.sides, top: linked.ends, body: linked.ends };
+    const name = (r) => {
+      if (table) return r === "sideL" ? t(linked.sides ? "role.table.group.sides" : "role.table.sideL") : t("role.table." + r);
+      if (r === "sideL") return t(linked.sides ? "role.group.sides" : "role.sideL");
+      if (r === "bottom") return t(linked.ends ? "role.body" : "role.bottom");
+      if (r === "body") return t("role.rails");
+      return t("role." + r);
+    };
+    box.querySelectorAll(".role-row").forEach((row) => {
+      const r = row.dataset.role;
+      row.hidden = (table ? !["sideL", "sideR", "body", "front"].includes(r) : false) || Boolean(hideIf[r]);
+      row.classList.toggle("follow", r === "shelf" && shelfSame);
+      const n = row.querySelector(".role-name");
+      if (n) n.textContent = name(r);
+    });
+    box.querySelectorAll("[data-seg]").forEach((sg) => {
+      const on = (sg.dataset.seg === "sides" ? box.dataset.linkSides : box.dataset.linkEnds) === "1";
+      sg.hidden = sg.dataset.seg === "ends" && table;
+      sg.querySelectorAll("button").forEach((b) => { b.classList.toggle("sel", (b.dataset.v === "1") === on); b.setAttribute("aria-pressed", String((b.dataset.v === "1") === on)); });
+    });
+    form.querySelector(".role-follow").hidden = table;
   }
 
   function cabinetDialog(cab, newType) {
@@ -690,7 +755,7 @@
       submitLabel: t(isNew ? "btn.addCabinet" : "btn.save"),
       body: `
         <div class="grid cols-2">
-          <label class="field">${t("f.name")}<input name="name" value="${esc(c.name)}" placeholder="${esc(t("cab.placeholder"))}"></label>
+          <label class="field">${t("f.name")}<input name="name" value="${esc(c.name || (isNew ? cabType(type) : ""))}" placeholder="${esc(t("cab.placeholder"))}"></label>
           <label class="field">${t("f.type")}<select name="type">${Object.entries(Cutlist.CATEGORIES).map(([cat, keys]) => `<optgroup label="${esc(t("cat." + cat))}">${keys.map((k) => opt(k, c.type, cabType(k))).join("")}</optgroup>`).join("")}</select></label>
           <label class="field">${t("f.cabWidth")}<input name="width" inputmode="decimal" value="${c.width}"></label>
           <label class="field">${t("f.cabDepth")}<input name="depth" inputmode="decimal" value="${c.depth}"></label>
@@ -730,7 +795,9 @@
       },
     });
 
+    let autoName = cabType(c.type);
     const preview = () => {
+      syncRoles(form);
       const tmp = readCabinetForm(form, "preview");
       tmp.name = "";
       const h = Cutlist.cabinetHeights(tmp);
@@ -752,7 +819,6 @@
       form.querySelectorAll("[data-wardrobe]").forEach((l) => { l.hidden = tmp.type !== "wardrobe"; });
       form.querySelectorAll('[data-lbl="carcass"]').forEach((l) => { l.hidden = table; });
       form.querySelectorAll('[data-lbl="table"]').forEach((l) => { l.hidden = !table; });
-      form.querySelectorAll(".role-row").forEach((r) => { r.hidden = table ? !["sideL", "sideR", "body", "front"].includes(r.dataset.role) : false; });
       if (table) $("#cabHeights", form).textContent = t("fur.tableInfo", { h: fmt(tmp.height), leg: t("leg." + tmp.legType) });
       const sagW = innerWidth(tmp);
       $("#cabSag", form).hidden = table || !(tmp.shelves > 0 && sagW > 800);
@@ -780,6 +846,12 @@
         <p class="hint">${hardwareSummary(hw)}</p>`;
     };
     form.type.addEventListener("change", () => {
+      // the name follows the type until the person has typed their own name (text typed after the type name is kept)
+      const nm = form.name.value.trim();
+      const nextAuto = cabType(form.type.value);
+      if (!nm) form.name.value = nextAuto;
+      else if (nm === autoName || nm.startsWith(autoName + " ")) form.name.value = nextAuto + nm.slice(autoName.length);
+      autoName = nextAuto;
       const d = Cutlist.CABINET_DEFAULTS[form.type.value];
       for (const k of CAB_FIELDS) if (d[k] !== undefined && form[k]) form[k].value = d[k];
       const fit = fitForType(form.type.value);
@@ -788,19 +860,37 @@
       setFit(form, fit);
       preview();
     });
+    const roleBox = form.querySelector(".role-box");
     form.addEventListener("click", (e) => {
+      const lk = e.target.closest("[data-link]");
+      if (lk) {
+        roleBox.dataset[lk.dataset.link === "sides" ? "linkSides" : "linkEnds"] = lk.dataset.v;
+        preview();
+        return;
+      }
       const b = e.target.closest("[data-roles]");
       if (!b) return;
       if (b.dataset.roles === "same") {
-        for (const r of ["sideR", "body", "shelf"]) {
+        for (const r of ["sideR", "bottom", "top", "body", "shelf"]) {
           form["mat_" + r].value = form.mat_sideL.value;
           form["eb_" + r].value = form.eb_sideL.value;
         }
+        roleBox.dataset.linkSides = "1";
+        roleBox.dataset.linkEnds = "1";
+        form.shelfSame.checked = true;
       } else if (b.dataset.roles === "load") {
         const def = state.cabDefaults || defaultCabRoles();
-        for (const r of BOARD_ROLES) if (def.materials[r] && form["mat_" + r]) form["mat_" + r].value = def.materials[r];
-        for (const r of Object.keys(Cutlist.EDGE_DEFAULTS)) if (def.edges[r] && form["eb_" + r]) form["eb_" + r].value = def.edges[r];
+        // defaults saved before bottom/top existed: both follow the old "body" board
+        const dm = { bottom: (def.materials || {}).body, top: (def.materials || {}).body, ...def.materials };
+        const de = { bottom: (def.edges || {}).body, top: (def.edges || {}).body, ...def.edges };
+        for (const r of BOARD_ROLES) if (dm[r] && form["mat_" + r]) form["mat_" + r].value = dm[r];
+        for (const r of EDGE_ROLES) if (de[r] && form["eb_" + r]) form["eb_" + r].value = de[r];
         form.worktop.checked = Boolean(def.worktop);
+        const cur = readCabinetForm(form, "defaults");
+        const fl = linkFlags({ materials: cur.materials, edges: cur.edges });
+        roleBox.dataset.linkSides = fl.sides ? "1" : "0";
+        roleBox.dataset.linkEnds = fl.ends ? "1" : "0";
+        form.shelfSame.checked = fl.shelf;
       } else {
         const cur = readCabinetForm(form, "defaults");
         state.cabDefaults = { materials: cur.materials, edges: cur.edges, worktop: cur.worktop };
@@ -2246,27 +2336,63 @@
   const holeName = (h) => t("dr.h." + h.kind);
   const holeSize = (h) => (h.through ? `Ø${h.d} ${t("dr.through")}` : `Ø${h.d} × ${h.depth}`);
 
-  /** Part drawing: outline, holes by colour, dimension lines to the first hole of each kind. */
+  /** Rows for labels along one axis: a label goes into the first row where it does not touch the previous one. */
+  function staggerRows(items, maxRows) {
+    const ends = [];
+    return items.map(({ pos, size }) => {
+      let row = ends.findIndex((e) => pos - size / 2 > e + 3);
+      if (row < 0) row = ends.length < maxRows ? ends.length : ends.indexOf(Math.min(...ends));
+      ends[row] = pos + size / 2;
+      return row;
+    });
+  }
+
+  /** Part drawing: outline, holes by colour, every x above and every y left of the part (close values stagger into rows). */
   function drillSvg(p) {
-    const pad = 46;
-    const sc = Math.min(340 / p.w, 420 / p.h);
+    const FS = 13.5;
+    const sc = Math.min(340 / p.w, 440 / p.h);
     const w = p.w * sc;
     const h = p.h * sc;
-    const X = (v) => pad + v * sc;
-    const Y = (v) => pad + v * sc;
-    let out = `<rect x="${pad}" y="${pad}" width="${w}" height="${h}" fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.65)" stroke-width="1.4"/>`;
-    out += `<line x1="${pad}" x2="${pad + w}" y1="${pad - 16}" y2="${pad - 16}" stroke="#9aa8bd"/><text x="${pad + w / 2}" y="${pad - 22}" fill="#9aa8bd" font-size="11" text-anchor="middle">${fmt(p.w, 1)}</text>`;
-    out += `<line x1="${pad - 16}" x2="${pad - 16}" y1="${pad}" y2="${pad + h}" stroke="#9aa8bd"/><text x="${pad - 22}" y="${pad + h / 2}" fill="#9aa8bd" font-size="11" text-anchor="middle" transform="rotate(-90 ${pad - 22} ${pad + h / 2})">${fmt(p.h, 1)}</text>`;
-    const seen = new Set();
-    for (const hole of p.holes) {
-      if (seen.has(hole.kind)) continue;
-      seen.add(hole.kind);
-      const c = "#fcd34d";
-      out += `<line x1="${pad}" x2="${X(hole.x)}" y1="${Y(hole.y)}" y2="${Y(hole.y)}" stroke="${c}" stroke-dasharray="3 3"/><text x="${pad + 3}" y="${Y(hole.y) - 3}" fill="${c}" font-size="10">${fmt(hole.x, 1)}</text>`;
-      out += `<line x1="${X(hole.x)}" x2="${X(hole.x)}" y1="${pad}" y2="${Y(hole.y)}" stroke="${c}" stroke-dasharray="3 3"/><text x="${X(hole.x) + 3}" y="${pad + 11}" fill="${c}" font-size="10">${fmt(hole.y, 1)}</text>`;
-    }
-    for (const hole of p.holes) out += `<circle cx="${X(hole.x)}" cy="${Y(hole.y)}" r="${Math.max(2.2, (hole.d / 2) * sc)}" fill="${DRILL_COLORS[hole.kind]}" fill-opacity=".9" stroke="#fff" stroke-width=".7"><title>${esc(holeName(hole))} ${esc(holeSize(hole))} · x ${fmt(hole.x, 1)} · y ${fmt(hole.y, 1)}</title></circle>`;
-    return `<svg class="drill-svg" viewBox="0 0 ${w + pad * 2} ${h + pad * 2}" style="--pw:${((p.w + 2 * pad / sc) / 5).toFixed(1)}mm" role="img" aria-label="${esc(p.name)}">${out}</svg>`;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const uniq = (vals) => [...new Set(vals.map(r1))].sort((a, b) => a - b);
+    const xs = uniq(p.holes.map((q) => q.x));
+    const ys = uniq(p.holes.map((q) => q.y));
+    const tw = (v) => fmt(v, 1).length * FS * 0.56 + 8;
+    const xRows = staggerRows(xs.map((x) => ({ pos: x * sc, size: tw(x) })), 3);
+    const yRows = staggerRows(ys.map((y) => ({ pos: y * sc, size: FS })), 2);
+    const padT = 56 + Math.max(0, ...xRows) * 19;
+    const padL = 82 + Math.max(0, ...yRows) * 56;
+    const padR = 24;
+    const padB = 58;
+    const X = (v) => padL + v * sc;
+    const Y = (v) => padT + v * sc;
+    const ink = "#c9d3e6", lab = "#fff1b3";
+    const text = (x, y, txt, extra = "") => `<text class="dlab" x="${x}" y="${y}" fill="${lab}" font-size="${FS}" font-weight="600" ${extra}>${txt}</text>`;
+    let out = `<rect x="${padL}" y="${padT}" width="${w}" height="${h}" fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.8)" stroke-width="1.5"/>`;
+    xs.forEach((x, k) => {
+      const ly = padT - 14 - xRows[k] * 19;
+      const yMax = Math.max(...p.holes.filter((q) => r1(q.x) === x).map((q) => q.y));
+      out += `<line x1="${X(x)}" y1="${padT}" x2="${X(x)}" y2="${Y(yMax)}" stroke="rgba(170,185,215,.4)" stroke-dasharray="2 4"/>`;
+      out += `<line x1="${X(x)}" y1="${ly + 4}" x2="${X(x)}" y2="${padT}" stroke="${ink}" stroke-width=".8"/>`;
+      out += text(X(x), ly, fmt(x, 1), 'text-anchor="middle"');
+    });
+    ys.forEach((y, k) => {
+      const lx = padL - 12 - yRows[k] * 56;
+      const xMax = Math.max(...p.holes.filter((q) => r1(q.y) === y).map((q) => q.x));
+      out += `<line x1="${padL}" y1="${Y(y)}" x2="${X(xMax)}" y2="${Y(y)}" stroke="rgba(170,185,215,.4)" stroke-dasharray="2 4"/>`;
+      out += `<line x1="${lx + 4}" y1="${Y(y)}" x2="${padL}" y2="${Y(y)}" stroke="${ink}" stroke-width=".8"/>`;
+      out += text(lx, Y(y) + 4.5, fmt(y, 1), 'text-anchor="end"');
+    });
+    // overall size: width below, height at the far left
+    const by = padT + h + 24;
+    out += `<line x1="${padL}" y1="${by}" x2="${padL + w}" y2="${by}" stroke="${ink}"/><line x1="${padL}" y1="${by - 4}" x2="${padL}" y2="${by + 4}" stroke="${ink}"/><line x1="${padL + w}" y1="${by - 4}" x2="${padL + w}" y2="${by + 4}" stroke="${ink}"/>`;
+    out += `<text class="dlab" x="${padL + w / 2}" y="${by + 17}" fill="#e6ecf7" font-size="${FS}" text-anchor="middle">${fmt(p.w, 1)}</text>`;
+    const hx = 16;
+    out += `<line x1="${hx}" y1="${padT}" x2="${hx}" y2="${padT + h}" stroke="${ink}"/><line x1="${hx - 4}" y1="${padT}" x2="${hx + 4}" y2="${padT}" stroke="${ink}"/><line x1="${hx - 4}" y1="${padT + h}" x2="${hx + 4}" y2="${padT + h}" stroke="${ink}"/>`;
+    out += `<text class="dlab" x="${hx - 6}" y="${padT + h / 2}" fill="#e6ecf7" font-size="${FS}" text-anchor="middle" transform="rotate(-90 ${hx - 6} ${padT + h / 2})">${fmt(p.h, 1)}</text>`;
+    for (const hole of p.holes) out += `<circle cx="${X(hole.x)}" cy="${Y(hole.y)}" r="${Math.max(3.4, (hole.d / 2) * sc)}" fill="${DRILL_COLORS[hole.kind]}" fill-opacity=".95" stroke="#fff" stroke-width=".9"><title>${esc(holeName(hole))} ${esc(holeSize(hole))} · x ${fmt(hole.x, 1)} · y ${fmt(hole.y, 1)}</title></circle>`;
+    const total = w + padL + padR;
+    return `<svg class="drill-svg" viewBox="0 0 ${total} ${h + padT + padB}" style="--pw:${(total / 5).toFixed(1)}mm" role="img" aria-label="${esc(p.name)}">${out}</svg>`;
   }
 
   /** Hole table of a part: one row per kind with count and coordinates. */
@@ -2274,9 +2400,9 @@
     const kinds = [...new Set(p.holes.map((h) => h.kind))];
     return `<div class="table-wrap"><table class="drill-table"><thead><tr><th>${t("dr.hole")}</th><th>${t("info.size")}</th><th class="num">${t("f.qty")}</th><th>x / y (mm)</th></tr></thead><tbody>${kinds.map((k) => {
       const hs = p.holes.filter((h) => h.kind === k);
-      const xs = [...new Set(hs.map((h) => fmt(h.x, 1)))].join(", ");
+      const xs = [...new Set(hs.map((h) => fmt(h.x, 1)))].join(" · ");
       const ys = [...new Set(hs.map((h) => fmt(h.y, 1)))];
-      const yText = ys.length > 6 ? `${ys[0]} … ${ys[ys.length - 1]} (${ys.length})` : ys.join(", ");
+      const yText = ys.length > 6 ? `${ys[0]} … ${ys[ys.length - 1]} (${ys.length})` : ys.join(" · ");
       return `<tr><td><i class="dot" style="background:${DRILL_COLORS[k]}"></i>${esc(holeName(hs[0]))}${hs.some((h) => h.check) ? " ⚠" : ""}</td><td>${esc(holeSize(hs[0]))}</td><td class="num">${hs.length}</td><td>x: ${xs}<br>y: ${yText}</td></tr>`;
     }).join("")}</tbody></table></div>`;
   }

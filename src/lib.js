@@ -472,10 +472,14 @@
 
   /** Board and edge band id per role, with fallbacks for cabinets saved before roles existed. */
   function cabinetRoles(cab) {
-    return {
-      materials: { ...ROLE_DEFAULTS, ...(cab.materials || {}) },
-      edges: { ...EDGE_DEFAULTS, ...(cab.edges || {}) },
-    };
+    const materials = { ...ROLE_DEFAULTS, ...(cab.materials || {}) };
+    const edges = { ...EDGE_DEFAULTS, ...(cab.edges || {}) };
+    // bottom and top were one role ("body") before: older cabinets keep following it
+    for (const r of ["bottom", "top"]) {
+      if (!(cab.materials || {})[r]) materials[r] = materials.body;
+      if (!(cab.edges || {})[r]) edges[r] = edges.body;
+    }
+    return { materials, edges };
   }
 
   /**
@@ -524,12 +528,12 @@
       add("Right side", H, D, 1, "sideR", BAND_FRONT, true);
     }
     if (cab.type === "cornerL") return cornerLParts();
-    add("Bottom", inner, D, 1, "body", BAND_FRONT, true);
+    add("Bottom", inner, D, 1, "bottom", BAND_FRONT, true);
     if (FLOOR_TYPES.includes(cab.type)) {
       // sink bases keep the rails, the sink cut-out is in the worktop only
-      add("Top rail", inner, 100, 2, "body", BAND_FRONT, true);
+      add("Top rail", inner, 100, 2, "top", BAND_FRONT, true);
     } else {
-      add("Top", inner, D, 1, "body", BAND_FRONT, true);
+      add("Top", inner, D, 1, "top", BAND_FRONT, true);
     }
     if (cab.type === "tall" || cab.type === "wardrobe") add("Fixed shelf", inner, D - 20, 1, "shelf", BAND_FRONT, true);
     // loose shelves: 2 mm play, set back 20 mm from the front edge
@@ -570,10 +574,10 @@
      */
     function cornerLParts() {
       const tL = thick(mat.sideL);
-      add("Bottom", W - tL, D, 1, "body", BAND_FRONT, true);
-      add("Bottom (leg)", W - D - tL, D, 1, "body", BAND_FRONT, true);
-      add("Top rail", W - tL, 100, 1, "body", BAND_FRONT, true);
-      add("Top rail (leg)", W - D - tL, 100, 1, "body", BAND_FRONT, true);
+      add("Bottom", W - tL, D, 1, "bottom", BAND_FRONT, true);
+      add("Bottom (leg)", W - D - tL, D, 1, "bottom", BAND_FRONT, true);
+      add("Top rail", W - tL, 100, 1, "top", BAND_FRONT, true);
+      add("Top rail (leg)", W - D - tL, 100, 1, "top", BAND_FRONT, true);
       const sh = Number(cab.shelves) || 0;
       add("Shelf", W - tL - 2, D - 20, sh, "shelf", BAND_FRONT, true);
       add("Shelf (leg)", W - D - tL - 2, D - 20, sh, "shelf", BAND_FRONT, true);
@@ -673,7 +677,8 @@
     const W = Number(cab.width) || 0;
     const D = Number(cab.depth) || 0;
     const H = cabinetHeights(cab).carcass;
-    const tb = thick(mat.body);
+    const tbBottom = thick(mat.bottom);
+    const tbTop = thick(mat.top);
     const doors = Number(cab.doors) || 0;
     const drawers = Number(cab.drawers) || 0;
     const parts = [];
@@ -682,7 +687,7 @@
 
     // shelf pins: full System 32 rows, 37 mm from front and back, Ø5 × 13
     if ((Number(cab.shelves) || 0) > 0) {
-      for (let y = tb + 64; y <= H - tb - 64; y += 32) {
+      for (let y = tbBottom + 64; y <= H - tbTop - 64; y += 32) {
         for (const side of [sideL, sideR]) {
           side.holes.push({ kind: "pin", x: 37, y, d: 5, depth: 13 });
           side.holes.push({ kind: "pin", x: D - 37, y, d: 5, depth: 13 });
