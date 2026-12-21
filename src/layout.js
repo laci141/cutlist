@@ -123,6 +123,8 @@
     for (const o of openings) {
       const from = num(o.from);
       const to = from + num(o.width);
+      const over = Math.max(-from, to - wallLen[o.wall]);
+      if (over > 0.5) warnings.push({ code: "openOut", wall: o.wall, type: o.type, over: Math.round(over) });
       const bottom = o.type === "door" ? 0 : num(o.sill);
       const top = bottom + num(o.height);
       for (const c of cabinets) {

@@ -448,12 +448,13 @@ export function createViewer(container, kitchen, opts = {}) {
     mesh.userData.dirV = new THREE.Vector3(dx, dy, dz).multiplyScalar(0.18);
     const text = mesh.userData.tag.label;
     if (text) {
-      const sp = label(text, 0, 0, 0, explodeLabels, 0.05);
+      const sp = label(text, 0, 0, 0, explodeLabels, 0.1);
       sp.userData.mesh = mesh;
     }
   }
   let explodeT = 0;
   let exploded = false;
+  let hoverMesh = null; // exploded view: only the panel under the pointer shows its code
 
   const run = Math.max(xf, xw, xo - 300, 600);
   const kitchenDepth = lay && lay.bounds ? lay.bounds.h : 600;
@@ -514,7 +515,10 @@ export function createViewer(container, kitchen, opts = {}) {
     for (const mesh of tagged) mesh.position.copy(mesh.userData.home).addScaledVector(mesh.userData.dirV, ek);
     explodeLabels.visible = ek > 0.6;
     if (explodeLabels.visible) {
-      for (const sp of explodeLabels.children) sp.userData.mesh.getWorldPosition(sp.position);
+      for (const sp of explodeLabels.children) {
+        sp.userData.mesh.getWorldPosition(sp.position);
+        sp.visible = sp.userData.mesh === hoverMesh;
+      }
     }
     labels.visible = showLabels && ek < 0.3;
     for (const a of animated) {
@@ -539,7 +543,20 @@ export function createViewer(container, kitchen, opts = {}) {
   const ray = new THREE.Raycaster();
   const ptr = new THREE.Vector2();
   let downAt = null;
-  renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+  function hoverAt(e) {
+    let next = null;
+    if (explodeLabels.visible) {
+      const r = renderer.domElement.getBoundingClientRect();
+      ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ptr, camera);
+      const hit = ray.intersectObjects(tagged.filter((m) => m.userData.tag.label), false)[0];
+      next = hit ? hit.object : null;
+    }
+    hoverMesh = next;
+  }
+  renderer.domElement.addEventListener("pointermove", hoverAt);
+  renderer.domElement.addEventListener("pointerleave", () => { hoverMesh = null; });
+  renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; hoverAt(e); });
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
     const r = renderer.domElement.getBoundingClientRect();

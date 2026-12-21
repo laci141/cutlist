@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-21 (2)
+
+### Added
+- Help window with animated step-by-step guides (getting started, table, cabinet, bed from parts, window, door); a pointer shows where to click, steps can be played, paused or picked from the list.
+- Sidebar "Help" button replaces the "press ? for help" text.
+- Kitchen layout: a window or door that sticks out of its wall turns red and gives a warning.
+
+### Changed
+- 3D exploded view: only the panel under the pointer (or tap) shows its code, and the code is bigger.
+- Kitchen layout: window and door boxes have a label on every field; size, start and sill are written next to the wall.
+- Kitchen layout drawing: bigger, lighter labels; long cabinet names wrap inside the box instead of running into the next one.
+
 ## 2026-12-21
 
 ### Added
