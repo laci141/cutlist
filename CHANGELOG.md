@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 (2)
+
+### Fixed
+- Drilling plan and DXF: doors are drawn from the inside face as labelled; before, hinge cups and handle holes were on the opposite side (a single door would have been hinged on the wrong side).
+- Drilling plan and DXF: the right side is the mirror image of the left side; before, both came out as left sides.
+
+### Added
+- Drilling plan: a blue line marks the front edge of the sides, x is measured from it; the DXF label says where the front edge is.
+
+### Changed
+- The door handle drawing in the cabinet dialog is labelled "door from the front", as it was always drawn.
+
 ## 2026-12-22
 
 ### Added
