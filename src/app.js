@@ -15,7 +15,7 @@
   const isBed = (type) => type === "bed";
   const noCarcass = (type) => isTable(type) || isBed(type); // no sides/doors/feet of a cabinet
   const isCorner = (type) => type === "cornerL" || type === "cornerBlind";
-  const bedOf = (c) => { const m = Cutlist.cabinetRoles(c).materials; return Cutlist.bedGeometry(c, thickOf(m.sideL), thickOf(m.sideR), thickOf(m.front)); };
+  const bedOf = (c) => { const m = Cutlist.cabinetRoles(c).materials; return Cutlist.bedGeometry(c, thickOf(m.sideL), thickOf(m.sideR), thickOf(m.front), thickOf(m.body)); };
   let furnFilter = "";
   const cabType = (k) => t("cab.type." + k);
   const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf", "worktop", "drawer16"];
@@ -706,7 +706,7 @@
     });
   }
 
-  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "heightMode", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight", "legType", "rails", "bedHead", "bedClear", "bedRecess", "bedPlay"];
+  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "heightMode", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight", "legType", "rails", "bedHead", "bedClear", "bedRecess", "bedPlay", "bedStorage"];
 
   /** Reads the cabinet form into a cabinet object (numbers parsed, defaults applied). */
   function readCabinetForm(form, id) {
@@ -725,6 +725,7 @@
       heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
       ...fitOfForm(form, f, type),
       drawerGrain: f.get("drawerGrain") === "v" ? "v" : "h",
+      drawerFlow: f.get("drawerFlow") === "on",
       drawerHandleOrient: ["v", "h"].includes(f.get("drawerHandleOrient")) ? String(f.get("drawerHandleOrient")) : "",
       drawerHandleTop: String(f.get("drawerHandleTop") || "").trim() === "" ? "" : Math.max(0, num(f.get("drawerHandleTop"))),
       drawerHandleAlign: ["left", "right"].includes(f.get("drawerHandleAlign")) ? String(f.get("drawerHandleAlign")) : "center",
@@ -739,6 +740,7 @@
       legType: Cutlist.LEG_TYPES.includes(f.get("legType")) ? String(f.get("legType")) : "panel",
       rails: Math.max(0, Math.round(num(f.get("rails"), 1))),
       ...(isBed(type) ? Object.fromEntries(["bedHead", "bedClear", "bedRecess", "bedPlay"].map((k) => [k, Math.max(0, num(f.get(k)))])) : {}),
+      ...(isBed(type) ? { bedStorage: Cutlist.BED_STORAGE.includes(f.get("bedStorage")) ? String(f.get("bedStorage")) : "none" } : {}),
       wall: String(f.get("wall") || "A"),
       appliance: ["sink", "hob", "fridge"].includes(f.get("appliance")) ? String(f.get("appliance")) : "",
     };
@@ -815,6 +817,9 @@
     out += R(0, 0, tEnd, b.head) + R(b.outL - tEnd, 0, tEnd, b.top) + R(tEnd, b.clear, b.inL, b.sideH);
     // slatted base on the strip
     out += R(tEnd, b.slatY - b.strip, b.inL, b.strip, "rgba(56,189,248,.35)", "#7dd3fc") + R(tEnd, b.slatY, b.inL, 20, "rgba(217,185,138,.8)", "#d9b98a");
+    const st = b.storage;
+    if (st && st.fits && st.kind === "drawers") for (let i = 0; i < 2; i++) out += R(tEnd + st.gap + i * (st.frontL + st.gap), st.gap, st.frontL, st.frontH, "rgba(217,160,90,.5)", "#ffd999");
+    if (st && st.fits && st.kind === "box") out += `<rect x="${X(tEnd + 5)}" y="${Y(st.floorGap + st.height)}" width="${st.length * sc}" height="${st.height * sc}" fill="rgba(74,222,128,.22)" stroke="#86efac" stroke-dasharray="5 3"/>`;
     out += dimV(x0 - 12, 0, b.head, "①");
     out += dimV(xe + 12, 0, b.top, "②", true);
     const xm = X(b.outL * 0.3), xr = X(b.outL * 0.6);
@@ -881,6 +886,7 @@
           <label class="field"><span data-lbl="carcass table">${t("f.cabDepth")}</span><span data-lbl="bed" hidden>${t("f.bedL")}</span><input name="depth" inputmode="decimal" value="${c.depth}"></label>
           <label class="field"><span data-lbl="carcass">${t("f.cabHeightAny")}</span><span data-lbl="table" hidden>${t("f.tableHeight")}</span><span data-lbl="bed" hidden>${t("f.bedTop")}</span><input name="height" inputmode="decimal" value="${c.height}"></label>
           ${["bedHead", "bedClear", "bedRecess", "bedPlay"].map((k) => `<label class="field" data-bedonly>${t("f." + k)}<input name="${k}" inputmode="decimal" value="${c[k] ?? Cutlist.CABINET_DEFAULTS.bed[k]}"></label>`).join("")}
+          <label class="field" data-bedonly>${t("f.bedStorage")}<select name="bedStorage">${Cutlist.BED_STORAGE.map((k) => opt(k, c.bedStorage || "none", t("f.bedStorage." + k))).join("")}</select></label>
           <label class="field" data-kitchenonly>${t("lay.wall")}<select name="wall">${Layout.WALLS_OF[(state.layout || {}).shape || "straight"].map((w) => opt(w, c.wall || "A", t("lay.wallName", { w }))).join("")}</select></label>
           <label class="field" data-kitchenonly>${t("lay.appliance")}<select name="appliance">${["", "sink", "hob", "fridge"].map((k) => opt(k, c.appliance ?? (c.type === "sink" ? "sink" : ""), t("lay.app." + (k || "none")))).join("")}</select></label>
           <label class="field" data-tableonly>${t("f.legType")}<select name="legType">${Cutlist.LEG_TYPES.map((k) => opt(k, c.legType || "panel", t("leg." + k))).join("")}</select></label>
@@ -890,6 +896,7 @@
           <label class="field" data-carcass>${t("f.doors")}<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
           <label class="field" data-carcass>${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
           <label class="field" data-drawer>${t("f.drawerGrain")}<select name="drawerGrain">${opt("v", c.drawerGrain || "h", t("f.drawerGrain.v"))}${opt("h", c.drawerGrain || "h", t("f.drawerGrain.h"))}</select></label>
+          <label class="field check" data-flow><span><input type="checkbox" name="drawerFlow" ${c.drawerFlow ? "checked" : ""}> ${t("f.drawerFlow")}</span><small class="muted">${t("f.drawerFlowHint")}</small></label>
           <label class="field" data-drawer>${t("dr.system")}<select name="drawerSystem">${opt("none", c.drawerSystem, t("dr.none"))}${["tandembox", "legrabox", "movento"].map((k) => opt(k, c.drawerSystem, Cutlist.DRAWER_SYSTEMS[k].label)).join("")}</select></label>
           <label class="field" data-drawer data-metal>${t("dr.height")}<select name="drawerHeight"></select></label>
           <label class="field" data-drawer>${t("dr.nl")}<select name="drawerNL">${opt(0, c.drawerNL || 0, t("dr.auto"))}${Cutlist.NOMINAL_LENGTHS.map((v) => opt(v, c.drawerNL, v + " mm")).join("")}</select></label>
@@ -960,10 +967,13 @@
         const b = bedOf(tmp);
         $("#cabHeights", form).textContent = t("fur.bedInfo", { w: fmt(b.outW), l: fmt(b.outL), s: fmt(b.sideH), n: b.bases, bw: fmt(b.baseW), bl: fmt(b.baseL) });
         $("#bedSvg", form).innerHTML = b.sideH > 0 ? bedSvg(b) : "";
-        const msg = !b.stripFits ? t("fur.bedStripWarn", { s: fmt(b.sideH), m: fmt(Math.max(0, b.sideH - b.strip)) }) : !b.beamFits ? t("fur.bedBeamWarn") : b.head < b.top ? t("fur.bedHeadWarn") : "";
+        const msg = !b.stripFits ? t("fur.bedStripWarn", { s: fmt(b.sideH), m: fmt(Math.max(0, b.sideH - b.strip)) }) : !b.beamFits ? t("fur.bedBeamWarn") : b.head < b.top ? t("fur.bedHeadWarn") : b.storage && !b.storage.fits ? t(b.storage.kind === "drawers" ? "fur.bedDrawerWarn" : "fur.bedBoxWarn") : "";
+        const st = b.storage;
+        if (st && st.fits) $("#cabHeights", form).textContent += " · " + (st.kind === "drawers" ? t("fur.bedDrawers", { w: fmt(st.frontL), h: fmt(st.frontH), d: fmt(st.depth) }) : t("fur.bedBoxInfo", { n: st.count, w: fmt(st.width), l: fmt(st.length), h: fmt(st.height) }));
         $("#cabSag", form).hidden = !msg;
         $("#cabSag", form).textContent = msg;
       }
+      form.querySelector("[data-flow]").hidden = !(tmp.drawers > 1 && tmp.drawerGrain === "v" && !table && !bed);
       // drawer system fields: only with drawers; height codes depend on the system
       const sysKey = tmp.drawers > 0 ? tmp.drawerSystem : "none";
       const sys = drawerSystems()[sysKey];
@@ -1079,6 +1089,8 @@
       [hw.shelfPins, t("hw.pins")],
       [hw.bedFittings, t("hw.bedFittings")],
       [hw.bedFeet, `${t("hw.bedFeet")} (${fmt(hw.bedFootHeight)} mm)`],
+      [hw.casters, t("hw.casters")],
+      [hw.bedLifts, t("hw.bedLift")],
       [hw.slatBases, `${t("hw.slatBase")} (${fmt(hw.slatBaseW)} × ${fmt(hw.slatBaseL)} mm)`],
     ].filter(([n]) => n > 0);
     return items.map(([n, label]) => `${n} × ${esc(label)}`).join(" · ");
@@ -1207,7 +1219,7 @@
     });
     const table = cabForm({ table: true, name: cabType("diningTable"), type: cabType("diningTable"), w: "1600", d: "800", h: "750" });
     const cab = cabForm({ name: cabType("base"), type: cabType("base"), w: "600", d: "560", h: "720" });
-    const bed = { kind: "form", title: t("btn.addCabinet"), submit: t("btn.addCabinet"), fields: [F(t("f.name"), cabType("bed")), F(t("f.type"), cabType("bed"), { sel: 1 }), F(t("f.bedW"), "1600"), F(t("f.bedL"), "2000"), F(t("f.bedTop"), "380"), F(t("f.bedHead"), "1000"), F(t("f.bedClear"), "150"), F(t("f.bedRecess"), "100"), F(t("f.bedPlay"), "10"), F(t("role.bed.group.sides"), t("link.same"), { sel: 1 }), F(t("role.bed.front"), "18 mm", { sel: 1 })] };
+    const bed = { kind: "form", title: t("btn.addCabinet"), submit: t("btn.addCabinet"), fields: [F(t("f.name"), cabType("bed")), F(t("f.type"), cabType("bed"), { sel: 1 }), F(t("f.bedW"), "1600"), F(t("f.bedL"), "2000"), F(t("f.bedTop"), "380"), F(t("f.bedHead"), "1000"), F(t("f.bedClear"), "150"), F(t("f.bedRecess"), "100"), F(t("f.bedPlay"), "10"), F(t("f.bedStorage"), t("f.bedStorage.drawers"), { sel: 1 }), F(t("role.bed.group.sides"), t("link.same"), { sel: 1 }), F(t("role.bed.front"), "18 mm", { sel: 1 })] };
     const layForm = { kind: "form", title: t("nav.layout"), fields: [F(t("lay.shape"), t("lay.s.L"), { sel: 1 }), F(t("lay.wallLen", { w: "A" }), "3600"), F(t("lay.wallLen", { w: "B" }), "2800")], buttons: [`+ ${t("lay.window")}`, `+ ${t("lay.door")}`] };
     const opening = (o) => ({
       kind: "form", title: t(o.type === "door" ? "lay.door" : "lay.window"), plan: o,
@@ -1221,7 +1233,7 @@
       start: [S({ kind: "nav" }, ["materials"]), S({ kind: "top" }, ["cabinet"]), S(cab, [1, "submit"]), S({ kind: "nav" }, ["plan"]), S({ kind: "top" }, ["export"])],
       table: [S({ kind: "top" }, ["cabinet"]), S(table, [1, 0]), S(table, [2, 3]), S(table, [4]), S(table, [5]), S(table, [6]), S(table, ["submit"])],
       cabinet: [S({ kind: "top" }, ["cabinet"]), S(cab, [1, 0]), S(cab, [2, 3, 4]), S(cab, [5, 6, 7]), S(cab, [8]), S(cab, [9]), S(cab, [10]), S(cab, ["submit"]), S({ kind: "nav" }, ["view3d"])],
-      bed: [S({ kind: "top" }, ["cabinet"]), S(bed, [1, 0]), S(bed, [2, 3]), S(bed, [4, 5]), S(bed, [6, 7]), S(bed, [8]), S(bed, [9, 10]), S(bed, ["submit"]), S({ kind: "nav" }, ["view3d"])],
+      bed: [S({ kind: "top" }, ["cabinet"]), S(bed, [1, 0]), S(bed, [2, 3]), S(bed, [4, 5]), S(bed, [6, 7]), S(bed, [8]), S(bed, [10, 11]), S(bed, [9]), S(bed, ["submit"]), S({ kind: "nav" }, ["view3d"])],
       window: [S({ kind: "nav" }, ["layout"]), S(layForm, [0]), S(layForm, [1, 2]), S(layForm, ["b0"]), S(win, [0]), S(win, [1], ["from"]), S(win, [2, 4], ["width", "height"]), S(win, [3], ["sill"]), S(warn("lay.w.window", win), ["warn"])],
       door: [S({ kind: "nav" }, ["layout"]), S(layForm, ["b1"]), S(door, [0]), S(door, [1], ["from"]), S(door, [2, 3], ["width", "height"]), S(warn("lay.w.door", door), ["warn"])],
     };
@@ -2300,6 +2312,7 @@
           handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
           handleOrient: c.handleOrient || "v", handleTop: num(c.handleTop, num(state.settings.handleFromTop, 60)), handleSide: num(c.handleSide, num(state.settings.handleInset, 35)),
           drawerGrain: c.drawerGrain === "v" ? "v" : "h",
+          drawerFlow: Boolean(c.drawerFlow),
           drawerHandleOrient: c.drawerHandleOrient || "", drawerHandleTop: c.drawerHandleTop ?? "", drawerHandleAlign: c.drawerHandleAlign || "center", drawerHandleSide: c.drawerHandleSide ?? "",
           handleFromTop: num(state.settings.handleFromTop, 60),
           legCount: Cutlist.legCountOf(c, h.legs), plinth: c.footType === "plinth" ? (num(c.plinthHeight) > 0 ? num(c.plinthHeight) : h.legs) : 0,
@@ -2730,12 +2743,22 @@
     });
   }
 
+  /** Hole mark for black and white paper: one shape per kind. */
+  function printMark(kind, x, y, r) {
+    const d = Math.max(r, 5);
+    if (kind === "plate") return `<rect x="${x - d}" y="${y - d}" width="${2 * d}" height="${2 * d}" fill="#000"/>`;
+    if (kind === "handle") return `<path d="M${x - d - 1} ${y}H${x + d + 1}M${x} ${y - d - 1}V${y + d + 1}" fill="none" stroke="#000" stroke-width="2"/>`;
+    if (kind === "runner") return `<path d="M${x} ${y - d}L${x + d} ${y + d - 1}H${x - d}Z" fill="#000"/>`;
+    return `<circle cx="${x}" cy="${y}" r="${d}" fill="${kind === "cup" ? "#ccc" : "#fff"}" stroke="#000" stroke-width="1.4"/>`;
+  }
+  const printIcon = (kind) => `<svg class="print-mark" viewBox="0 0 16 16" aria-hidden="true">${printMark(kind, 8, 8, 5)}</svg>`;
+
   /** Part drawing: outline, holes by colour, every x above and every y left of the part (close values stagger into rows). */
-  function drillSvg(p) {
+  function drillSvg(p, paper = false) {
     const FS = 13.5;
     const nY = new Set(p.holes.map((q) => Math.round(q.y * 10))).size;
     const HALF = (FS + 6) / 2; // y labels alternate between two columns, so neighbours need only half a line
-    const sc = Math.min(340 / p.w, Math.max(440, nY * HALF * 1.3) / p.h); // many holes: taller drawing
+    const sc = Math.min(340 / p.w, Math.max(paper ? 340 : 440, nY * HALF * 1.3) / p.h); // many holes: taller drawing
     const w = p.w * sc;
     const h = p.h * sc;
     const r1 = (v) => Math.round(v * 10) / 10;
@@ -2748,7 +2771,7 @@
     const yCol = ys.map((_, k) => k % 2); // even values in the column next to the part, odd ones one column further out
     const yColW = Math.max(...ys.map(tw), 40) + 34;
     const padT = 56 + Math.max(0, ...xRows) * 19;
-    const padL = 124 + (ys.length > 1 ? yColW : 0);
+    const padL = (paper ? 104 : 124) + (ys.length > 1 ? yColW : 0);
     const padR = 24;
     const padB = 58;
     const X = (v) => padL + V(v) * sc;
@@ -2778,8 +2801,8 @@
     // sides: mark the front edge, x is measured from it
     if (p.key === "sideL" || p.key === "sideR") {
       const fx = p.mirror ? padL + w : padL;
-      out += `<line x1="${fx}" y1="${padT}" x2="${fx}" y2="${padT + h}" stroke="#38bdf8" stroke-width="4"/>`;
-      out += `<text class="dlab" x="${fx}" y="${padT + h + 15}" fill="#7dd3fc" font-size="12" font-weight="700" text-anchor="${p.mirror ? "end" : "start"}">${esc(t("dr.frontEdge"))}</text>`;
+      out += `<line x1="${fx}" y1="${padT}" x2="${fx}" y2="${padT + h}" stroke="${paper ? "#000" : "#38bdf8"}" stroke-width="${paper ? 8 : 4}"/>`;
+      out += `<text class="dlab" x="${fx}" y="${padT + h + 15}" fill="#7dd3fc" font-size="12" font-weight="700" text-anchor="${p.mirror ? "end" : "start"}">${paper ? "◀ " : ""}${esc(paper ? t("dr.frontEdge").toLocaleUpperCase() : t("dr.frontEdge"))}${paper ? " ▶" : ""}</text>`;
     }
     // overall size: width below, height at the far left
     const by = padT + h + 24;
@@ -2788,9 +2811,13 @@
     const hx = 16;
     out += `<line x1="${hx}" y1="${padT}" x2="${hx}" y2="${padT + h}" stroke="${ink}"/><line x1="${hx - 4}" y1="${padT}" x2="${hx + 4}" y2="${padT}" stroke="${ink}"/><line x1="${hx - 4}" y1="${padT + h}" x2="${hx + 4}" y2="${padT + h}" stroke="${ink}"/>`;
     out += `<text class="dlab" x="${hx - 6}" y="${padT + h / 2}" fill="#e6ecf7" font-size="${FS}" text-anchor="middle" transform="rotate(-90 ${hx - 6} ${padT + h / 2})">${fmt(p.h, 1)}</text>`;
-    for (const hole of p.holes) out += `<circle cx="${X(hole.x)}" cy="${Y(hole.y)}" r="${Math.max(3.4, (hole.d / 2) * sc)}" fill="${DRILL_COLORS[hole.kind]}" fill-opacity=".95" stroke="#fff" stroke-width=".9"><title>${esc(holeName(hole))} ${esc(holeSize(hole))} · x ${fmt(hole.x, 1)} · y ${fmt(hole.y, 1)}</title></circle>`;
+    for (const hole of p.holes) {
+      const r = Math.max(3.4, (hole.d / 2) * sc);
+      if (paper) out += printMark(hole.kind, X(hole.x), Y(hole.y), r);
+      else out += `<circle cx="${X(hole.x)}" cy="${Y(hole.y)}" r="${r}" fill="${DRILL_COLORS[hole.kind]}" fill-opacity=".95" stroke="#fff" stroke-width=".9"><title>${esc(holeName(hole))} ${esc(holeSize(hole))} · x ${fmt(hole.x, 1)} · y ${fmt(hole.y, 1)}</title></circle>`;
+    }
     const total = w + padL + padR;
-    return `<svg class="drill-svg" viewBox="0 0 ${total} ${h + padT + padB}" style="--pw:${(total / 5).toFixed(1)}mm" role="img" aria-label="${esc(p.name)}">${out}</svg>`;
+    return `<svg class="drill-svg ${paper ? "paper" : "screen"}" viewBox="0 0 ${total} ${h + padT + padB}" style="--pw:${(total / 4.2).toFixed(1)}mm" role="img" aria-label="${esc(p.name)}">${out}</svg>`;
   }
 
   /** Hole table of a part: one row per kind with count and coordinates. */
@@ -2801,7 +2828,7 @@
       const xs = [...new Set(hs.map((h) => fmt(h.x, 1)))].join(" · ");
       const ys = [...new Set(hs.map((h) => fmt(h.y, 1)))];
       const yText = ys.length > 6 ? `${ys[0]} … ${ys[ys.length - 1]} (${ys.length})` : ys.join(" · ");
-      return `<tr><td><i class="dot" style="background:${DRILL_COLORS[k]}"></i>${esc(holeName(hs[0]))}${hs.some((h) => h.check) ? " ⚠" : ""}</td><td>${esc(holeSize(hs[0]))}</td><td class="num">${hs.length}</td><td>x: ${xs}<br>y: ${yText}</td></tr>`;
+      return `<tr><td><i class="dot" style="background:${DRILL_COLORS[k]}"></i>${printIcon(k)}${esc(holeName(hs[0]))}${hs.some((h) => h.check) ? " ⚠" : ""}</td><td>${esc(holeSize(hs[0]))}</td><td class="num">${hs.length}</td><td>x: ${xs}<br>y: ${yText}</td></tr>`;
     }).join("")}</tbody></table></div>`;
   }
 
@@ -2838,7 +2865,8 @@
         <p class="hint">${t("dr.sources")}</p>
         ${anyRunner ? `<p class="warn-box">${t("dr.runnerWarn")}</p>` : ""}
       </div>
-      <div class="print-only"><h1>${esc(state.name)}: ${esc(t("nav.drill"))}</h1></div>
+      <div class="print-only"><h1>${esc(state.name)}: ${esc(t("nav.drill"))}</h1>
+        <p class="legend-row">${Object.keys(DRILL_COLORS).map((k) => `<span>${printIcon(k)} ${esc(t("dr.h." + k))}</span>`).join("")}</p></div>
       ${shown.map((x) => `
         <div class="glass-panel drill-cab">
           <div class="cab-thumb">${cabinetSketch(x.cab)}</div>
@@ -2847,6 +2875,7 @@
             <div class="drill-card">
               <header><b>${statBtn(Boolean(ddone[dkey(x, p)]), `data-dpart="${esc(dkey(x, p))}"`)} ${p.label ? `<span class="pill" style="background:#334155">${esc(p.label.split("-").join("-"))}</span> ` : ""}${esc(t("pn." + p.key))}${p.copy ? ` ${p.copy}` : ""}</b><span class="muted">${fmt(p.h, 1)} × ${fmt(p.w, 1)} · ${t("dr.inside")}</span></header>
               ${drillSvg(p)}
+              ${drillSvg(p, true)}
               ${drillTable(p)}
             </div>`).join("")}</div>` : `<p class="muted">${t("dr.noHoles")}</p>`}
         </div>`).join("")}`;
@@ -2905,6 +2934,8 @@
       ...rows.filter(({ hw }) => hw.bedFittings).flatMap(({ c, hw }) => [
         [t("hw.bedFittings"), hw.bedFittings, c.name],
         [t("hw.bedFeet"), hw.bedFeet, `${c.name} · ${fmt(hw.bedFootHeight)} mm`],
+        [t("hw.casters"), hw.casters, c.name],
+        [t("hw.bedLift"), hw.bedLifts, c.name],
         [t("hw.slatBase"), hw.slatBases, `${c.name} · ${fmt(hw.slatBaseW)} × ${fmt(hw.slatBaseL)} mm`],
       ]),
       ...Object.entries(barGroups).map(([sp, n]) => [t("hw.handles"), n, t("hw.barNote", { s: sp })]),

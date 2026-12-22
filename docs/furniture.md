@@ -40,6 +40,22 @@ drilling plan and hardware.
   on two bought feet and two slatted bases.
 - Not a load calculation.
 
+## Storage under the bed
+
+- Drawers: two on each long side, under the side boards. Front height = gap under
+  the side boards − 20 mm, depth at most 600 mm (less on narrow beds, so that
+  the two sides do not meet). The bottom is screwed under the walls; the casters
+  are bought (40 mm assumed). Needs a gap of at least 138 mm.
+- Bedding box: one open box per slatted base, 20 mm above the floor and 10 mm
+  below the base. The base is lifted on bought gas spring hardware; choose it
+  by the weight of the mattress.
+
+## Continuous grain on drawer fronts
+
+The fronts of one cabinet are packed as one strip along the grain (saw kerf
+between them), the top drawer first. A strip that does not fit on the board is
+cut as separate fronts.
+
 ## Sources (sizes are common ranges, not a single standard)
 
 - Table and bedside sizes: https://www.bassettfurniture.com/blog/standard-furniture-dimensions.aspx,

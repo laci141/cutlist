@@ -487,3 +487,47 @@ test("drawer front grain: vertical swaps length and width, saved cabinets stay h
   // the drilling plan does not depend on the grain
   assert.deepEqual(drillPlan({ ...c, drawerGrain: "v" }, DS, []), drillPlan(c, DS, []));
 });
+
+test("bed storage: drawers and bedding box add their parts, a saved bed without the setting is unchanged", () => {
+  const S = { carcassThickness: 18, frontGap: 3 };
+  const bed = (over = {}) => ({ id: "b", name: "B", type: "bed", ...Cutlist.CABINET_DEFAULTS.bed, ...over });
+  const by = (c) => Object.fromEntries(cabinetParts(c, S, []).map((p) => [p.partKey, [p.length, p.width, p.qty]]));
+  const old = bed();
+  delete old.bedStorage;
+  assert.deepEqual(by(old), by(bed({ bedStorage: "none" })));
+  const d = by(bed({ bedStorage: "drawers" }));
+  assert.deepEqual([d.bedDrwFront, d.bedDrwSide, d.bedDrwEnd, d.bedDrwBottom], [[990, 130, 4], [600, 82, 8], [914, 82, 8], [950, 600, 4]]);
+  // box + bottom + caster stay under the side board
+  const st = Cutlist.bedGeometry(bed({ bedStorage: "drawers" }), 18, 18, 18, 18).storage;
+  assert.equal(st.caster + 18 + st.boxH, 150 - st.gap);
+  assert.equal(Cutlist.cabinetHardware(bed({ bedStorage: "drawers" }), S).casters, 16);
+  // single bed: narrower drawers so that the two sides do not meet
+  assert.equal(by(bed({ width: 900, bedStorage: "drawers" })).bedDrwBottom[1], 440);
+  // no room under the side boards: no drawer parts
+  assert.equal(by(bed({ bedClear: 100, bedStorage: "drawers" })).bedDrwFront, undefined);
+  const x = by(bed({ bedStorage: "box" }));
+  assert.deepEqual([x.bedBoxSide, x.bedBoxEnd, x.bedBoxBottom], [[2000, 232, 4], [713, 232, 4], [2000, 749, 2]]);
+  assert.equal(Cutlist.cabinetHardware(bed({ bedStorage: "box" }), S).bedLifts, 2);
+});
+
+test("continuous grain: the drawer fronts are cut from one strip, in order along the grain", () => {
+  const S = { carcassThickness: 18, frontGap: 3, kerf: 4, trim: 10 };
+  const sheet = { length: 2800, width: 2070, grain: true };
+  const cab = { id: "d", name: "D", type: "drawer", ...Cutlist.CABINET_DEFAULTS.drawer, drawerGrain: "v", drawerFlow: true };
+  const fronts = (c, sh = sheet) => {
+    const parts = cabinetParts(c, S, []).filter((p) => p.partKey === "drawerFront").map((p) => ({ ...p, id: "f" }));
+    const r = Cutlist.optimize(parts, sh, S);
+    return { r, placed: r.sheets.flatMap((s) => s.placed).sort((a, b) => a.copy - b.copy) };
+  };
+  const on = fronts(cab);
+  const [a, b, c] = on.placed;
+  assert.equal(on.r.partCount, 3);
+  assert.deepEqual([b.y, c.y, b.x, c.x], [a.y, a.y, a.x + a.w + 4, a.x + 2 * (a.w + 4)]);
+  assert.deepEqual(on.placed.map((p) => [p.copy, p.w, p.h]), [[1, 237, 597], [2, 237, 597], [3, 237, 597]]);
+  // off, horizontal grain or a plain board: ordinary separate pieces
+  assert.ok(fronts({ ...cab, drawerFlow: false }).placed.every((p) => !p.flow));
+  assert.ok(fronts({ ...cab, drawerGrain: "h" }).placed.every((p) => !p.flow));
+  assert.ok(fronts(cab, { ...sheet, grain: false }).placed.every((p) => !p.flow));
+  // a strip longer than the board falls back to separate pieces
+  assert.equal(fronts(cab, { length: 600, width: 2070, grain: true }).r.unplaced.length, 0);
+});

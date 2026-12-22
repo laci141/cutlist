@@ -476,6 +476,8 @@ tr.group-row td { color: var(--accent); font-weight: 600; background: rgba(56, 1
 
 /* ------------------------------------------------------------ print */
 .print-only { display: none; }
+.drill-svg.paper, .print-mark { display: none; }
+.print-mark { width: 3.5mm; height: 3.5mm; vertical-align: -0.6mm; margin-right: 1.5mm; }
 @media print {
   body { background: #fff; color: #000; }
   body::before, .sidebar, .topbar, .no-print, .modal-backdrop, .toast { display: none !important; }
@@ -483,10 +485,22 @@ tr.group-row td { color: var(--accent); font-weight: 600; background: rgba(56, 1
   .glass-panel { background: none; border: 1px solid #ccc; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: #000; break-inside: avoid; }
   .view { display: none !important; }
   body.print-plan #view-plan, body.print-labels #view-labels, body.print-drill #view-drill { display: flex !important; }
-  body.print-drill .drill-card { break-after: page; page-break-after: always; border-color: #999; background: none; }
-  body.print-drill .drill-svg { width: var(--pw); max-width: 100%; }
+  /* small parts share a page, the drawing keeps one text size (about 3 mm), the table sits beside it */
+  body.print-drill .drill-grid { display: block; }
+  body.print-drill .drill-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 3mm; align-items: center; break-inside: avoid; margin: 0 0 3mm; padding: 3mm; border-color: #999; background: none; }
+  body.print-drill .drill-card header { grid-column: 1 / -1; }
+  body.print-drill .drill-svg.screen { display: none; }
+  body.print-drill .drill-svg.paper { display: block; width: var(--pw); max-width: 100%; margin: 0; }
+  body.print-drill .drill-table { min-width: 0; width: 100%; font-size: 9.5pt; }
+  body.print-drill .drill-table th { font-size: 8pt; }
+  body.print-drill .drill-table td, body.print-drill .drill-table th { padding: 1mm 1.5mm; min-width: 0; white-space: normal; }
+  body.print-drill .drill-table .dot { display: none; }
+  body.print-drill .print-mark { display: inline-block; }
+  body.print-drill .drill-cab { break-inside: auto; border: 0; padding: 0; }
+  body.print-drill .drill-cab .cab-thumb { display: none; }
+  body.print-drill .drill-cab h2 { break-after: avoid; font-size: 13pt; margin: 2mm 0; }
   body.print-drill .drill-svg text { fill: #333; }
-  body.print-drill .drill-svg rect { fill: none; stroke: #000; }
+  body.print-drill .drill-svg > rect:first-of-type { fill: none; stroke: #000; }
   .print-only { display: block; }
   .legend { max-height: none; overflow: visible; }
   .legend table, .legend th, .legend td { color: #000; }

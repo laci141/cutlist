@@ -69,7 +69,7 @@ function woodTexture(base) {
 }
 
 /** Texture coordinates in mm, so the grain has one scale on every panel; alongX: grain horizontal on the upright faces. */
-function grainUv(geo, w, h, d, alongX, shift) {
+function grainUv(geo, w, h, d, alongX, shift, lift = 0) {
   const uv = geo.attributes.uv;
   // BoxGeometry faces: +x -x (u = z, v = y), +y -y (u = x, v = z), +z -z (u = x, v = y)
   const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
@@ -79,7 +79,7 @@ function grainUv(geo, w, h, d, alongX, shift) {
     const swap = lying ? d < 4 * w : alongX; // lying boards run along x, except long rails along z
     for (let k = f * 4; k < f * 4 + 4; k++) {
       const u = uv.getX(k) * su;
-      const v = uv.getY(k) * sv;
+      const v = uv.getY(k) * sv + (lying ? 0 : lift);
       uv.setXY(k, (swap ? v : u) / TILE_W + shift, (swap ? u : v) / TILE_L + shift * 1.7);
     }
   }
@@ -175,11 +175,12 @@ export function createViewer(container, kitchen, opts = {}) {
   /** Box from a min corner and size in mm, added to a parent. */
   let panelNo = 0;
   const tagged = []; // panels that carry a cut-plan label (exploded view)
-  function box(parent, x, y, z, w, h, d, mat, tag) {
+  function box(parent, x, y, z, w, h, d, mat, tag, flow) {
     if (w <= 0 || h <= 0 || d <= 0) return null;
     const geo = new THREE.BoxGeometry(w * MM, h * MM, d * MM);
     // every panel starts elsewhere in the pattern: panels are not cut as one matching strip
-    if (mat.map) grainUv(geo, w, h, d, Boolean(mat.userData.alongX), ((panelNo++) * 0.381966) % 1);
+    // continuous grain: one shared place in the pattern, continued by the height of the panel
+    if (mat.map) grainUv(geo, w, h, d, Boolean(mat.userData.alongX), flow ? flow.shift : ((panelNo++) * 0.381966) % 1, flow ? flow.lift : 0);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x + w / 2) * MM, (y + h / 2) * MM, (z + d / 2) * MM);
     mesh.castShadow = true;
@@ -334,11 +335,12 @@ export function createViewer(container, kitchen, opts = {}) {
     if (cab.drawers > 0) {
       const fh = (H - gap * cab.drawers) / cab.drawers;
       const nl = Math.min(cab.nl || D - 10, D - 10);
+      const flowShift = cab.drawerFlow && cab.drawerGrain === "v" && cab.drawers > 1 ? ((panelNo++) * 0.381966) % 1 : null;
       for (let i = 0; i < cab.drawers; i++) {
         const dg = new THREE.Group();
         g.add(dg);
         const yf = yb + gap / 2 + (cab.drawers - 1 - i) * (fh + gap);
-        box(dg, gap / 2, yf, 1, W - gap, fh, tf, m(cab.drawerGrain === "v" ? "front" : "front-h"), tag("drawerFront", cab.drawers - i, [0, 0, 1]));
+        box(dg, gap / 2, yf, 1, W - gap, fh, tf, m(cab.drawerGrain === "v" ? "front" : "front-h"), tag("drawerFront", cab.drawers - i, [0, 0, 1]), flowShift === null ? null : { shift: flowShift, lift: yf });
         // same holes as the drilling plan (y from the top edge of the front)
         const dh = globalThis.Cutlist && globalThis.Cutlist.drawerHandleHoles
           ? globalThis.Cutlist.drawerHandleHoles(cab, W - gap, fh, cab.handleFromTop ?? 60)
@@ -451,6 +453,43 @@ export function createViewer(container, kitchen, opts = {}) {
       box(g, xc - t, b.beamY, zIn, t, b.beamH, b.inL, m("body"), tag("bedBeam", 1, [-0.1, -0.6, 0]));
       box(g, xc, b.beamY, zIn, t, b.beamH, b.inL, m("body"), tag("bedBeam", 2, [0.1, -0.6, 0]));
       for (const f of [1 / 3, 2 / 3]) box(g, xc - 20, 0, zIn + b.inL * f - 20, 40, b.beamY, 40, legMat);
+    }
+    const st = b.storage && b.storage.fits ? b.storage : null;
+    if (st && st.kind === "drawers") {
+      const tb = th.body;
+      let n = 0;
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 2; i++) {
+          n++;
+          const dg = new THREE.Group();
+          g.add(dg);
+          const z = zIn + st.gap + i * (st.frontL + st.gap);
+          const xf = side < 0 ? 0 : b.outW - th.front;
+          const xb = side < 0 ? th.front : b.outW - th.front - st.depth;
+          box(dg, xf, st.gap, z, th.front, st.frontH, st.frontL, m("front"), tag("bedDrwFront", n, [side, 0, 0]));
+          const zb = z + 20;
+          const yw = st.caster + tb; // the bottom is screwed under the walls
+          box(dg, xb, yw, zb, st.depth, st.boxH, tb, m("body"), tag("bedDrwSide", 2 * n - 1, [side, 0.3, -0.3]));
+          box(dg, xb, yw, zb + st.boxL - tb, st.depth, st.boxH, tb, m("body"), tag("bedDrwSide", 2 * n, [side, 0.3, 0.3]));
+          box(dg, xb, yw, zb + tb, tb, st.boxH, st.boxL - 2 * tb, m("body"), tag("bedDrwEnd", 2 * n - 1, [side, 0.5, 0]));
+          box(dg, xb + st.depth - tb, yw, zb + tb, tb, st.boxH, st.boxL - 2 * tb, m("body"), tag("bedDrwEnd", 2 * n, [side, 0.6, 0]));
+          box(dg, xb, st.caster, zb, st.depth, tb, st.boxL, m("body"), tag("bedDrwBottom", n, [side, -0.3, 0]));
+          animated.push({ kind: "drawer", axis: "x", obj: dg, target: side * st.depth * 0.85 * MM, value: 0, delay: (n - 1) * 0.08 });
+        }
+      }
+    }
+    if (st && st.kind === "box") {
+      const tb = th.body;
+      for (let i = 0; i < st.count; i++) {
+        const x = th.sideL + 2 * t + i * (st.width + (b.beam ? 2 * t + 4 : 0));
+        const z = zIn + 5;
+        const hh = st.height - tb;
+        box(g, x, st.floorGap, z, st.width, tb, st.length, m("body"), tag("bedBoxBottom", i + 1, [0, -0.5, 0]));
+        box(g, x, st.floorGap + tb, z, tb, hh, st.length, m("body"), tag("bedBoxSide", 2 * i + 1, [-0.4, 0.3, 0]));
+        box(g, x + st.width - tb, st.floorGap + tb, z, tb, hh, st.length, m("body"), tag("bedBoxSide", 2 * i + 2, [0.4, 0.3, 0]));
+        box(g, x + tb, st.floorGap + tb, z, st.width - 2 * tb, hh, tb, m("body"), tag("bedBoxEnd", 2 * i + 1, [0, 0.3, -0.5]));
+        box(g, x + tb, st.floorGap + tb, z + st.length - tb, st.width - 2 * tb, hh, tb, m("body"), tag("bedBoxEnd", 2 * i + 2, [0, 0.3, 0.5]));
+      }
     }
     const slat = material({ id: "slat", name: "beech", color: "#d9b98a", grain: true }, "leg");
     const n = Math.max(2, Math.round(b.inL / 130));
@@ -634,7 +673,7 @@ export function createViewer(container, kitchen, opts = {}) {
     for (const a of animated) {
       const k = ease(THREE.MathUtils.clamp((openT - (a.delay || 0)) / (1 - (a.delay || 0)), 0, 1));
       if (a.kind === "door") a.obj.rotation.y = a.target * k;
-      else a.obj.position.z = a.target * k;
+      else a.obj.position[a.axis || "z"] = a.target * k;
     }
     if (camAnim) {
       camAnim.t = Math.min(1, camAnim.t + dt / 0.8);

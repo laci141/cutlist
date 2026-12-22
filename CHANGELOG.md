@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-22 (5)
+
+### Added
+- Bed: storage under the bed. Two rolling drawers on each side (bought casters, handles are not drilled) or a bedding box under a lifting slatted base (bought gas spring hardware); cutting plan, drawing, 3D model and hardware list. Saved beds stay without storage.
+- Drawer fronts: "continuous grain" per cabinet cuts the fronts of one cabinet from one strip, so the pattern runs through. Off by default; only with vertical grain on a board with grain.
+
+### Changed
+- Printed drilling plan: small parts share a page, numbers are about 3 mm high, the hole table sits beside the drawing, every hole type has its own black and white mark and the front edge is a thick black line.
+
 ## 2026-12-22 (4)
 
 ### Added
