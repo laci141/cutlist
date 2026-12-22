@@ -601,7 +601,10 @@
       add("Door", H - gap, (W - gap * doors) / doors, doors, "front", BAND_ALL, true);
     }
     if (drawers > 0) {
-      add("Drawer front", W - gap, (H - gap * drawers) / drawers, drawers, "front", BAND_ALL, true);
+      // length runs along the grain; cabinets saved before this setting existed keep the horizontal grain
+      const fh = (H - gap * drawers) / drawers;
+      if (cab.drawerGrain === "v") add("Drawer front", fh, W - gap, drawers, "front", BAND_ALL, true);
+      else add("Drawer front", W - gap, fh, drawers, "front", BAND_ALL, true);
     }
     // drawer boxes (Blum) on the chosen drawer board
     const box = drawerBoxParts(cab, inner, settings);

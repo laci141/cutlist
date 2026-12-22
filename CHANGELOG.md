@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 (4)
+
+### Added
+- Drawer fronts: grain direction per cabinet, vertical like the doors (default for new cabinets) or horizontal. Saved cabinets keep the horizontal grain, so their cutting plan does not change.
+
+### Fixed
+- 3D view shows the grain of drawer fronts, plinths and tabletops the way the cutting plan cuts them; before, it was always drawn vertical.
+- 3D view: the wood pattern has the same scale on every panel, without seams on tall doors or squeezed drawer fronts.
+
+### Changed
+- 3D view: stronger wood grain with growth lines and arches, so its direction is easy to see.
+
 ## 2026-12-22 (3)
 
 ### Added
