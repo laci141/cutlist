@@ -2673,17 +2673,18 @@
     const h = p.h * sc;
     const r1 = (v) => Math.round(v * 10) / 10;
     const uniq = (vals) => [...new Set(vals.map(r1))].sort((a, b) => a - b);
-    const xs = uniq(p.holes.map((q) => q.x));
+    const V = (x) => (p.mirror ? p.w - x : x); // right side: front edge on the right
+    const xs = uniq(p.holes.map((q) => q.x)).sort((a, b) => V(a) - V(b));
     const ys = uniq(p.holes.map((q) => q.y));
     const tw = (v) => fmt(v, 1).length * FS * 0.56 + 8;
-    const xRows = staggerRows(xs.map((x) => ({ pos: x * sc, size: tw(x) })), 3);
+    const xRows = staggerRows(xs.map((x) => ({ pos: V(x) * sc, size: tw(x) })), 3);
     const yCol = ys.map((_, k) => k % 2); // even values in the column next to the part, odd ones one column further out
     const yColW = Math.max(...ys.map(tw), 40) + 34;
     const padT = 56 + Math.max(0, ...xRows) * 19;
     const padL = 124 + (ys.length > 1 ? yColW : 0);
     const padR = 24;
     const padB = 58;
-    const X = (v) => padL + v * sc;
+    const X = (v) => padL + V(v) * sc;
     const Y = (v) => padT + v * sc;
     const ink = "#c9d3e6", lab = "#fff1b3";
     const text = (x, y, txt, extra = "") => `<text class="dlab" x="${x}" y="${y}" fill="${lab}" font-size="${FS}" font-weight="600" ${extra}>${txt}</text>`;
@@ -2702,11 +2703,17 @@
     const bendX = padL - 18;
     ys.forEach((y, k) => {
       const lx = bendX - 6 - yCol[k] * yColW;
-      const xMax = Math.max(...p.holes.filter((q) => r1(q.y) === y).map((q) => q.x));
-      out += `<line x1="${padL}" y1="${Y(y)}" x2="${X(xMax)}" y2="${Y(y)}" stroke="rgba(170,185,215,.4)" stroke-dasharray="2 4"/>`;
+      const xEnd = Math.max(...p.holes.filter((q) => r1(q.y) === y).map((q) => X(q.x)));
+      out += `<line x1="${padL}" y1="${Y(y)}" x2="${xEnd}" y2="${Y(y)}" stroke="rgba(170,185,215,.4)" stroke-dasharray="2 4"/>`;
       out += `<polyline class="dlead" points="${lx + 4},${ly[k]} ${bendX},${ly[k]} ${padL - 2},${Y(y)}" fill="none" stroke="${ink}" stroke-width=".8"/>`;
       out += text(lx, ly[k] + 4.5, fmt(y, 1), 'text-anchor="end"');
     });
+    // sides: mark the front edge, x is measured from it
+    if (p.key === "sideL" || p.key === "sideR") {
+      const fx = p.mirror ? padL + w : padL;
+      out += `<line x1="${fx}" y1="${padT}" x2="${fx}" y2="${padT + h}" stroke="#38bdf8" stroke-width="4"/>`;
+      out += `<text class="dlab" x="${fx}" y="${padT + h + 15}" fill="#7dd3fc" font-size="12" font-weight="700" text-anchor="${p.mirror ? "end" : "start"}">${esc(t("dr.frontEdge"))}</text>`;
+    }
     // overall size: width below, height at the far left
     const by = padT + h + 24;
     out += `<line x1="${padL}" y1="${by}" x2="${padL + w}" y2="${by}" stroke="${ink}"/><line x1="${padL}" y1="${by - 4}" x2="${padL}" y2="${by + 4}" stroke="${ink}"/><line x1="${padL + w}" y1="${by - 4}" x2="${padL + w}" y2="${by + 4}" stroke="${ink}"/>`;

@@ -729,7 +729,8 @@
     const drawers = Number(cab.drawers) || 0;
     const parts = [];
     const sideL = { key: "sideL", name: "Left side", w: D, h: H, holes: [] };
-    const sideR = { key: "sideR", name: "Right side", w: D, h: H, holes: [] };
+    // mirror: seen from inside, the front edge of the right side is on the right (x stays measured from it)
+    const sideR = { key: "sideR", name: "Right side", w: D, h: H, holes: [], mirror: true };
 
     // shelf pins: full System 32 rows, 37 mm from front and back, Ø5 × 13
     if ((Number(cab.shelves) || 0) > 0) {
@@ -752,6 +753,8 @@
       const cx = d.hingeBoring + 17.5;
       for (const y of hy) door.holes.push({ kind: "cup", x: left ? cx : doorW - cx, y, d: 35, depth: 13 });
       addHandle(door, cab, d, !left, true);
+      // built as seen from the front; the plan shows the inside face, so mirror x
+      for (const q of door.holes) q.x = Math.round((doorW - q.x) * 10) / 10;
       parts.push(door);
       const side = left ? sideL : sideR;
       const yOnSide = gap / 2;
@@ -821,8 +824,8 @@
         line(ox + p.w, oy, ox + p.w, oy + p.h, "OUTLINE");
         line(ox + p.w, oy + p.h, ox, oy + p.h, "OUTLINE");
         line(ox, oy + p.h, ox, oy, "OUTLINE");
-        L.push("0", "TEXT", "8", "LABEL", "10", ox, "20", oy + p.h + 20, "40", 18, "1", `${name} - ${p.label || p.name}`);
-        for (const h of p.holes) L.push("0", "CIRCLE", "8", layerOf(h), "10", +(ox + h.x).toFixed(2), "20", +(oy + p.h - h.y).toFixed(2), "40", h.d / 2);
+        L.push("0", "TEXT", "8", "LABEL", "10", ox, "20", oy + p.h + 20, "40", 18, "1", `${name} - ${p.label || p.name}${p.key === "sideL" ? " (front edge left)" : p.key === "sideR" ? " (front edge right)" : ""}`);
+        for (const h of p.holes) L.push("0", "CIRCLE", "8", layerOf(h), "10", +(ox + (p.mirror ? p.w - h.x : h.x)).toFixed(2), "20", +(oy + p.h - h.y).toFixed(2), "40", h.d / 2);
         ox += p.w + 100;
       }
       ox = 0;

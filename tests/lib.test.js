@@ -271,7 +271,7 @@ test("hinge positions: 100 mm from both ends, extra hinges evenly between", () =
 test("door: Blum cup Ø35 × 13 at 5 mm boring distance, plate 37/32 on the hinge side", () => {
   const p = drillPlan({ id: "b", type: "base", width: 600, height: 720, depth: 560, shelves: 0, doors: 1, drawers: 0, handleType: "none" }, DS, []);
   const door = p.parts.find((x) => x.key === "door");
-  assert.deepEqual(door.holes.map((h) => [h.kind, h.x, h.y, h.d, h.depth]), [["cup", 22.5, 100, 35, 13], ["cup", 22.5, 617, 35, 13]]);
+  assert.deepEqual(door.holes.map((h) => [h.kind, h.x, h.y, h.d, h.depth]), [["cup", 574.5, 100, 35, 13], ["cup", 574.5, 617, 35, 13]], "hinged on the left side: seen from inside the cups are on the right");
   const left = p.parts.find((x) => x.key === "sideL");
   assert.deepEqual(left.holes.map((h) => [h.x, h.y]), [[37, 85.5], [37, 117.5], [37, 602.5], [37, 634.5]]);
   assert.ok(!p.parts.some((x) => x.key === "sideR"), "single door: no plate holes on the right side");
@@ -428,4 +428,18 @@ test("drawer handle: own direction and position override the defaults", () => {
   const cab = { ...Cutlist.CABINET_DEFAULTS.drawer, ...base, id: "x", type: "drawer", width: 500, height: 720, drawers: 2, drawerHandleAlign: "left", drawerHandleSide: 50 };
   const front = Cutlist.drillPlan(cab, { frontGap: 3, carcassThickness: 18 }).parts.find((p) => p.key === "drawerFront");
   assert.deepEqual(front.holes.map((h) => [h.x, h.y]), [[447, 60], [447, 220]]);
+});
+
+test("drilling plan shows the inside face: door and right side are mirrored", () => {
+  const cab = { ...Cutlist.CABINET_DEFAULTS.base, id: "m", name: "M", width: 800, height: 720, depth: 560, doors: 2, drawers: 0, shelves: 0, handleType: "bar", handleSpacing: 128, handleOrient: "v", handleTop: 60, handleSide: 35 };
+  const plan = drillPlan(cab, DS, []);
+  const xs = (key, copy, kind) => [...new Set(plan.parts.find((p) => p.key === key && (p.copy || 1) === copy).holes.filter((h) => h.kind === kind).map((h) => h.x))];
+  // door width (800 - 6) / 2 = 397; door 1 hinges on the left side of the cabinet
+  assert.deepEqual([xs("door", 1, "cup"), xs("door", 1, "handle")], [[374.5], [35]]);
+  assert.deepEqual([xs("door", 2, "cup"), xs("door", 2, "handle")], [[22.5], [362]]);
+  // x of both sides is measured from the front edge, the DXF of the right side is the mirror image
+  assert.deepEqual([xs("sideL", 1, "plate"), xs("sideR", 1, "plate")], [[37], [37]]);
+  const circles = (key) => [...drillDxf([{ name: "M", plan: { parts: plan.parts.filter((p) => p.key === key) } }]).matchAll(/PLATE_D5_13\r\n10\r\n([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.ok(circles("sideL").length > 0 && circles("sideL").every((x) => x === 37));
+  assert.ok(circles("sideR").length > 0 && circles("sideR").every((x) => x === 560 - 37));
 });
