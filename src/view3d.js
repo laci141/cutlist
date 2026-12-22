@@ -108,11 +108,13 @@ export function createViewer(container, kitchen, opts = {}) {
     const m = new THREE.MeshStandardMaterial({
       color: look.wood ? "#ffffff" : look.color,
       map: look.wood ? woodTexture(look.color) : null,
-      roughness: role === "front" ? 0.45 : 0.62,
+      roughness: role.startsWith("front") ? 0.45 : 0.62,
       metalness: 0,
       transparent: true,
       opacity: 1,
     });
+    // long side horizontal (bed boards): the grain runs along the length, as in the cutting plan
+    if (m.map && role.endsWith("-h")) { m.map.center.set(0.5, 0.5); m.map.rotation = Math.PI / 2; }
     matCache.set(key, m);
     return m;
   }
@@ -196,6 +198,7 @@ export function createViewer(container, kitchen, opts = {}) {
   /** One cabinet; origin = left-back-floor corner, front faces +z. */
   function buildCabinet(cab, x0, y0, z0 = 0, rotDeg = 0) {
     if (cab.category === "tables") return buildTable(cab, x0, z0);
+    if (cab.type === "bed") return buildBed(cab, x0, z0);
     const g = new THREE.Group();
     g.position.set(x0 * MM, y0 * MM, z0 * MM);
     g.rotation.y = THREE.MathUtils.degToRad(rotDeg);
@@ -370,11 +373,46 @@ export function createViewer(container, kitchen, opts = {}) {
     label(`${cab.name} · ${Math.round(W)}`, x0 + W / 2, Ht + 90, z0 - D / 2);
   }
 
+  /** Bed frame: footboard at the front, headboard at the back, slats shown without the mattress. */
+  function buildBed(cab, x0, z0) {
+    const g = new THREE.Group();
+    g.position.set(x0 * MM, 0, z0 * MM);
+    g.userData.cabinet = cab;
+    const th = cab.thick;
+    const b = cab.bed;
+    const m = (role) => material(cab.boards[role], role + "-h");
+    const lab = cab.labels || {};
+    const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
+    const same = cab.sameSides !== false;
+    const zIn = -b.outL + th.front; // inner face of the headboard
+    box(g, 0, 0, -b.outL, b.outW, b.head, th.front, m("front"), tag("bedHead", 1, [0, 0, -1]));
+    box(g, 0, 0, -th.front, b.outW, b.top, th.front, m("front"), tag("bedFoot", 1, [0, 0, 1]));
+    box(g, 0, b.clear, zIn, th.sideL, b.sideH, b.inL, m("sideL"), tag(same ? "bedSide" : "bedSideL", 1, [-1, 0, 0]));
+    box(g, b.outW - th.sideR, b.clear, zIn, th.sideR, b.sideH, b.inL, m("sideR"), tag(same ? "bedSide" : "bedSideR", same ? 2 : 1, [1, 0, 0]));
+    const t = th.body;
+    [th.sideL, th.sideL + t, b.outW - th.sideR - t, b.outW - th.sideR - 2 * t].forEach((x, i) => {
+      box(g, x, b.slatY - b.strip, zIn, t, b.strip, b.inL, m("body"), tag("bedStrip", i + 1, [i < 2 ? -0.5 : 0.5, -0.4, 0]));
+    });
+    if (b.beam) {
+      const xc = th.sideL + b.inW / 2;
+      box(g, xc - t, b.beamY, zIn, t, b.beamH, b.inL, m("body"), tag("bedBeam", 1, [-0.1, -0.6, 0]));
+      box(g, xc, b.beamY, zIn, t, b.beamH, b.inL, m("body"), tag("bedBeam", 2, [0.1, -0.6, 0]));
+      for (const f of [1 / 3, 2 / 3]) box(g, xc - 20, 0, zIn + b.inL * f - 20, 40, b.beamY, 40, legMat);
+    }
+    const slat = material({ id: "slat", name: "beech", color: "#d9b98a", grain: true }, "leg");
+    const n = Math.max(2, Math.round(b.inL / 130));
+    for (let i = 0; i < n; i++) box(g, th.sideL + 8, b.slatY, zIn + 30 + (i * (b.inL - 60 - 70)) / (n - 1), b.inW - 16, 20, 70, slat);
+    root.add(g);
+    cabinetGroups.push(g);
+    label(`${cab.name} · ${Math.round(b.baseW * b.bases)} × ${Math.round(b.baseL)}`, x0 + b.outW / 2, b.head + 90, z0 - b.outL);
+  }
+
   // layout: kitchen units at their planned place (origin, rotation), walls,
   // openings and one-piece worktops from the layout; other furniture in a row in front
   const lay = kitchen.layout || null;
   let maxH = 0;
   let xo = 0;
+  let rowDepth = 900; // deepest piece in the front row (a bed is over 2 m)
   const FRONT_ROW = (lay && lay.bounds ? lay.bounds.h : 600) + 1500;
   let xf = 0;
   let xw = 0;
@@ -382,6 +420,7 @@ export function createViewer(container, kitchen, opts = {}) {
     if (cab.category && cab.category !== "kitchen") {
       buildCabinet(cab, xo, 0, FRONT_ROW + cab.depth);
       xo += cab.width + 300;
+      rowDepth = Math.max(rowDepth, cab.depth);
       maxH = Math.max(maxH, (cab.legs || 0) + cab.height + 40);
       continue;
     }
@@ -466,19 +505,29 @@ export function createViewer(container, kitchen, opts = {}) {
 
   const run = Math.max(xf, xw, xo - 300, 600);
   const kitchenDepth = lay && lay.bounds ? lay.bounds.h : 600;
-  const depthSpan = xo > 0 ? FRONT_ROW + 900 : kitchenDepth;
+  const depthSpan = xo > 0 ? FRONT_ROW + rowDepth : kitchenDepth;
   const center = new THREE.Vector3((run / 2) * MM, (Math.min(maxH, 2400) / 2) * MM, (depthSpan / 2) * MM * (xo > 0 || kitchenDepth > 700 ? 1 : 0) - (xo > 0 || kitchenDepth > 700 ? 0 : 0.28));
-  const size = Math.max(run, maxH, depthSpan) * MM;
-  key.position.set(center.x - size * 0.6, size * 1.6 + 1, size * 1.4 + 1.2);
+  let size = Math.max(run, maxH, depthSpan) * MM;
+  let zBase = xo > 0 ? Math.max(0, rowDepth - 900) * MM : 0; // step back for deep pieces in the front row
+  // only free-standing furniture, no kitchen units: look at the furniture, not at the empty room
+  if (cabinetGroups.length && kitchen.cabinets.every((c) => c.category && c.category !== "kitchen")) {
+    const bb = new THREE.Box3();
+    for (const g of cabinetGroups) bb.expandByObject(g);
+    const d = bb.getSize(new THREE.Vector3());
+    bb.getCenter(center);
+    size = Math.max(d.x, d.y, d.z, 0.6);
+    zBase = center.z;
+  }
+  key.position.set(center.x - size * 0.6, size * 1.6 + 1, zBase + size * 1.4 + 1.2);
   key.target.position.copy(center);
   scene.add(key.target);
   const sc = key.shadow.camera;
   sc.left = -size * 1.2; sc.right = size * 1.2; sc.top = size * 1.2; sc.bottom = -size * 1.2; sc.near = 0.1; sc.far = size * 6 + 6;
-  rim.position.set(center.x + size, size, -size);
+  rim.position.set(center.x + size, size, zBase - size);
 
   const presets = {
-    iso: () => [center.x + size * 0.75, center.y + size * 0.55, size * 1.25 + 0.6],
-    front: () => [center.x, center.y, size * 1.35 + 0.8],
+    iso: () => [center.x + size * 0.75, center.y + size * 0.55, zBase + size * 1.25 + 0.6],
+    front: () => [center.x, center.y, zBase + size * 1.35 + 0.8],
     side: () => [center.x + size * 1.4 + 0.8, center.y, center.z],
     top: () => [center.x, center.y + size * 1.6 + 1, center.z + 0.01],
   };

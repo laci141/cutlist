@@ -12,6 +12,10 @@
   const viewTitle = (v) => t("nav." + v);
   const CAB_KEYS = Object.values(Cutlist.CATEGORIES).flat();
   const isTable = (type) => Cutlist.TABLE_TYPES.includes(type);
+  const isBed = (type) => type === "bed";
+  const noCarcass = (type) => isTable(type) || isBed(type); // no sides/doors/feet of a cabinet
+  const isCorner = (type) => type === "cornerL" || type === "cornerBlind";
+  const bedOf = (c) => { const m = Cutlist.cabinetRoles(c).materials; return Cutlist.bedGeometry(c, thickOf(m.sideL), thickOf(m.sideR), thickOf(m.front)); };
   let furnFilter = "";
   const cabType = (k) => t("cab.type." + k);
   const DEFAULT_MATS = ["carcass", "front", "back", "plywood", "decor21", "mdf", "worktop", "drawer16"];
@@ -434,7 +438,7 @@
   const handleDef = () => ({ ...Cutlist.HANDLE_DEFAULT, handleTop: num(state.settings.handleFromTop, 60), handleSide: num(state.settings.handleInset, 35), ...(state.settings.handleDef || {}) });
   const legDef = () => ({ ...Cutlist.LEG_DEFAULT, ...(state.settings.legDef || {}) });
   /** Wall units hang and tables have their own legs: no feet there. */
-  const legsAllowed = (type) => !isTable(type) && type !== "wall";
+  const legsAllowed = (type) => !noCarcass(type) && type !== "wall";
   const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 
   /** Copies the project defaults into every cabinet that follows them. */
@@ -535,7 +539,7 @@
   function drawerHandleUpdate(form, cab) {
     const box = form.querySelector('[data-fit="drawerHandle"]');
     if (!box) return;
-    const on = cab.drawers > 0 && !isTable(cab.type);
+    const on = cab.drawers > 0 && !noCarcass(cab.type);
     const drawersOnly = on && !(cab.doors > 0);
     // cabinets without doors: the door position fields have no effect, hide them
     form.querySelectorAll("[data-dooronly]").forEach((l) => { l.hidden = drawersOnly; });
@@ -702,7 +706,7 @@
     });
   }
 
-  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "heightMode", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight", "legType", "rails"];
+  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "heightMode", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight", "legType", "rails", "bedHead", "bedClear", "bedRecess", "bedPlay"];
 
   /** Reads the cabinet form into a cabinet object (numbers parsed, defaults applied). */
   function readCabinetForm(form, id) {
@@ -733,6 +737,7 @@
       drawerBoxHeight: num(f.get("drawerBoxHeight")),
       legType: Cutlist.LEG_TYPES.includes(f.get("legType")) ? String(f.get("legType")) : "panel",
       rails: Math.max(0, Math.round(num(f.get("rails"), 1))),
+      ...(isBed(type) ? Object.fromEntries(["bedHead", "bedClear", "bedRecess", "bedPlay"].map((k) => [k, Math.max(0, num(f.get(k)))])) : {}),
       wall: String(f.get("wall") || "A"),
       appliance: ["sink", "hob", "fridge"].includes(f.get("appliance")) ? String(f.get("appliance")) : "",
     };
@@ -741,18 +746,18 @@
   /** Handle + leg values of the cabinet form; wall units and tables get no feet. */
   function fitOfForm(form, f, type) {
     const legsOk = legsAllowed(type);
-    const useDefaultHandle = Boolean(form.useDefaultHandle && form.useDefaultHandle.checked) && !isTable(type);
+    const useDefaultHandle = Boolean(form.useDefaultHandle && form.useDefaultHandle.checked) && !noCarcass(type);
     const useDefaultLegs = Boolean(form.useDefaultLegs && form.useDefaultLegs.checked) && legsOk;
     const v = readFit(f, useDefaultHandle, useDefaultLegs);
     if (!legsOk) Object.assign(v, { footType: "none", legHeight: 0 });
-    if (isTable(type)) v.handleType = "none";
+    if (noCarcass(type)) v.handleType = "none";
     return { ...v, useDefaultHandle, useDefaultLegs };
   }
 
   /** New-cabinet fittings: project defaults when the template has handles / legs. */
   function fitForType(type) {
     const d = Cutlist.CABINET_DEFAULTS[type] || {};
-    const useDefaultHandle = !isTable(type) && d.handleType !== "none";
+    const useDefaultHandle = !noCarcass(type) && d.handleType !== "none";
     const useDefaultLegs = legsAllowed(type) && d.legHeight > 0;
     return {
       ...(useDefaultHandle ? pick(handleDef(), HANDLE_KEYS) : { ...pick(handleDef(), HANDLE_KEYS), handleType: "none" }),
@@ -793,10 +798,39 @@
       </p>`;
   }
 
+  /** Bed drawing for the dialog: long section from the side, and the end view with the slat supports. */
+  function bedSvg(b) {
+    const ink = "#e6ebf5", numc = "#fff1b3", wood = "rgba(190,205,230,.28)", edge = "rgba(255,255,255,.9)";
+    const sc = Math.min(300 / b.outL, 130 / Math.max(b.head, b.top));
+    const fl = 158, x0 = 40;
+    const X = (v) => x0 + v * sc, Y = (v) => fl - v * sc;
+    const tEnd = (b.outL - b.inL) / 2;
+    const R = (x, y, w, h, fill = wood, st = edge) => `<rect x="${X(x)}" y="${Y(y + h)}" width="${w * sc}" height="${h * sc}" fill="${fill}" stroke="${st}" stroke-width="1"/>`;
+    const ln = (xa, ya, xb, yb) => `<line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="${ink}" stroke-width=".9"/>`;
+    const tx = (x, y, s, a = "middle") => `<text x="${x}" y="${y}" fill="${numc}" font-size="12.5" font-weight="700" text-anchor="${a}">${s}</text>`;
+    const dimV = (x, ya, yb, s, right) => ln(x, Y(ya), x, Y(yb)) + ln(x - 4, Y(ya), x + 4, Y(ya)) + ln(x - 4, Y(yb), x + 4, Y(yb)) + tx(x + (right ? 6 : -6), (Y(ya) + Y(yb)) / 2 + 4, s, right ? "start" : "end");
+    const xe = X(b.outL);
+    let out = ln(x0 - 10, fl, xe + 60, fl);
+    out += R(0, 0, tEnd, b.head) + R(b.outL - tEnd, 0, tEnd, b.top) + R(tEnd, b.clear, b.inL, b.sideH);
+    // slatted base on the strip
+    out += R(tEnd, b.slatY - b.strip, b.inL, b.strip, "rgba(56,189,248,.35)", "#7dd3fc") + R(tEnd, b.slatY, b.inL, 20, "rgba(217,185,138,.8)", "#d9b98a");
+    out += dimV(x0 - 12, 0, b.head, "①");
+    out += dimV(xe + 12, 0, b.top, "②", true);
+    const xm = X(b.outL * 0.3), xr = X(b.outL * 0.6);
+    out += dimV(xm, 0, b.clear, "③", true) + dimV(xr, b.slatY, b.top, "④", true);
+    out += ln(X(0), fl + 14, xe, fl + 14) + ln(X(0), fl + 10, X(0), fl + 18) + ln(xe, fl + 10, xe, fl + 18) + tx((X(0) + xe) / 2, fl + 30, fmt(b.outL, 1));
+    const rows = [["①", "f.bedHead", b.head], ["②", "f.bedTop", b.top], ["③", "f.bedClear", b.clear], ["④", "f.bedRecess", b.top - b.slatY]];
+    out += rows.map(([n, k, v], i) => `<text x="${8}" y="${fl + 56 + i * 22}" fill="${numc}" font-size="12.5" font-weight="700">${n} ${fmt(v, 1)} <tspan fill="#cbd5e6" font-weight="400">${esc(t(k).replace(/\s*\(mm\)/, ""))}</tspan></text>`).join("");
+    const H = fl + 56 + 3 * 22 + 12;
+    return `<svg viewBox="0 0 400 ${H}" role="img" aria-label="${esc(cabType("bed"))}"><text x="8" y="14" fill="#cbd5e6" font-size="11">${esc(t("fur.bedView"))}</text>${out}</svg>`;
+  }
+
   /** Keeps linked roles equal, shows the right rows and names (cabinet or table) and the switch state. */
   function syncRoles(form) {
     const box = form.querySelector(".role-box");
-    const table = isTable(form.type.value);
+    const bed = isBed(form.type.value);
+    const table = noCarcass(form.type.value); // tables and beds: sides, body and front only
+    const pre = bed ? "role.bed." : "role.table.";
     const linked = { sides: box.dataset.linkSides === "1", ends: box.dataset.linkEnds === "1" && !table };
     const shelfSame = Boolean(form.shelfSame && form.shelfSame.checked) && !table;
     const copy = (from, to) => {
@@ -808,7 +842,7 @@
     if (shelfSame) copy("sideL", "shelf");
     const hideIf = { sideR: linked.sides, top: linked.ends, body: linked.ends };
     const name = (r) => {
-      if (table) return r === "sideL" ? t(linked.sides ? "role.table.group.sides" : "role.table.sideL") : t("role.table." + r);
+      if (table) return r === "sideL" ? t(pre + (linked.sides ? "group.sides" : "sideL")) : t(pre + r);
       if (r === "sideL") return t(linked.sides ? "role.group.sides" : "role.sideL");
       if (r === "bottom") return t(linked.ends ? "role.body" : "role.bottom");
       if (r === "body") return t("role.rails");
@@ -842,9 +876,10 @@
         <div class="grid cols-2">
           <label class="field">${t("f.name")}<input name="name" value="${esc(c.name || (isNew ? cabType(type) : ""))}" placeholder="${esc(t("cab.placeholder"))}"></label>
           <label class="field">${t("f.type")}<select name="type">${Object.entries(Cutlist.CATEGORIES).map(([cat, keys]) => `<optgroup label="${esc(t("cat." + cat))}">${keys.map((k) => opt(k, c.type, cabType(k))).join("")}</optgroup>`).join("")}</select></label>
-          <label class="field">${t("f.cabWidth")}<input name="width" inputmode="decimal" value="${c.width}"></label>
-          <label class="field">${t("f.cabDepth")}<input name="depth" inputmode="decimal" value="${c.depth}"></label>
-          <label class="field"><span data-lbl="carcass">${t("f.cabHeightAny")}</span><span data-lbl="table" hidden>${t("f.tableHeight")}</span><input name="height" inputmode="decimal" value="${c.height}"></label>
+          <label class="field"><span data-lbl="carcass table">${t("f.cabWidth")}</span><span data-lbl="bed" hidden>${t("f.bedW")}</span><input name="width" list="bedWidths" inputmode="decimal" value="${c.width}"></label>
+          <label class="field"><span data-lbl="carcass table">${t("f.cabDepth")}</span><span data-lbl="bed" hidden>${t("f.bedL")}</span><input name="depth" inputmode="decimal" value="${c.depth}"></label>
+          <label class="field"><span data-lbl="carcass">${t("f.cabHeightAny")}</span><span data-lbl="table" hidden>${t("f.tableHeight")}</span><span data-lbl="bed" hidden>${t("f.bedTop")}</span><input name="height" inputmode="decimal" value="${c.height}"></label>
+          ${["bedHead", "bedClear", "bedRecess", "bedPlay"].map((k) => `<label class="field" data-bedonly>${t("f." + k)}<input name="${k}" inputmode="decimal" value="${c[k] ?? Cutlist.CABINET_DEFAULTS.bed[k]}"></label>`).join("")}
           <label class="field" data-kitchenonly>${t("lay.wall")}<select name="wall">${Layout.WALLS_OF[(state.layout || {}).shape || "straight"].map((w) => opt(w, c.wall || "A", t("lay.wallName", { w }))).join("")}</select></label>
           <label class="field" data-kitchenonly>${t("lay.appliance")}<select name="appliance">${["", "sink", "hob", "fridge"].map((k) => opt(k, c.appliance ?? (c.type === "sink" ? "sink" : ""), t("lay.app." + (k || "none")))).join("")}</select></label>
           <label class="field" data-tableonly>${t("f.legType")}<select name="legType">${Cutlist.LEG_TYPES.map((k) => opt(k, c.legType || "panel", t("leg." + k))).join("")}</select></label>
@@ -858,17 +893,20 @@
           <label class="field" data-drawer>${t("dr.nl")}<select name="drawerNL">${opt(0, c.drawerNL || 0, t("dr.auto"))}${Cutlist.NOMINAL_LENGTHS.map((v) => opt(v, c.drawerNL, v + " mm")).join("")}</select></label>
           <label class="field" data-drawer data-wood>${t("dr.boxHeight")}<input name="drawerBoxHeight" inputmode="decimal" value="${c.drawerBoxHeight || ""}" placeholder="${esc(t("dr.auto"))}"></label>
         </div>
+        <datalist id="bedWidths"></datalist>
+        <div class="fit-panel" id="bedBox" hidden><div id="bedSvg" class="bed-svg"></div></div>
         <p class="warn-box" id="cabSag" hidden></p>
         <div data-fitbox>${fitFields(c, true)}</div>
         ${roleRows(c)}
         <p class="warn-box" id="cabHeights" style="margin:12px 0 0;color:var(--text);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.10)"></p>
-        <p class="hint">${t("cab.hint")}</p>
+        <p class="hint" data-carcass>${t("cab.hint")}</p>
+        <p class="hint" data-bedonly>${t("fur.bedHint")}</p>
         <div id="cabPreview" style="margin-top:12px"></div>`,
       onSubmit(form) {
         const next = readCabinetForm(form, c.id);
         const thick = num(state.settings.carcassThickness, 18);
         const { carcass } = Cutlist.cabinetHeights(next);
-        const bad = isTable(next.type) ? next.width <= 100 || next.depth <= 100 || next.height <= 100 : innerWidth(next) <= 0 || carcass <= 2 * thick || next.depth <= 40;
+        const bad = isBed(next.type) ? next.width < 500 || next.depth < 1000 || bedOf(next).sideH < 60 || next.bedHead <= 100 : isTable(next.type) ? next.width <= 100 || next.depth <= 100 || next.height <= 100 : innerWidth(next) <= 0 || carcass <= 2 * thick || next.depth <= 40;
         if (bad) {
           toast(t("cab.tooSmall"));
           return false;
@@ -891,7 +929,7 @@
       $("#cabHeights", form).innerHTML = `${esc(t("cab.heightSummary", { c: fmt(h.carcass), l: fmt(h.legs), t: fmt(h.total) }))}<br>${esc(t("cab.innerWidth", { w: fmt(tmp.width), l: fmt(tl, 1), r: fmt(tr, 1), i: fmt(innerWidth(tmp), 1) }))}`;
       fitUpdate(form, tmp.type);
       drawerHandleUpdate(form, tmp);
-      $("[data-fitbox]", form).hidden = isTable(tmp.type);
+      $("[data-fitbox]", form).hidden = noCarcass(tmp.type);
       form.querySelector('[data-fit="legs"]').hidden = !legsAllowed(tmp.type);
       const floor = Cutlist.FLOOR_TYPES.includes(tmp.type);
       form.worktop.disabled = !floor;
@@ -899,16 +937,31 @@
       form.eb_worktop.disabled = form.mat_worktop.disabled;
       // tables: only size, height and leg type; wardrobe: hanging rails
       const table = isTable(tmp.type);
-      form.querySelectorAll("[data-carcass]").forEach((l) => { l.hidden = table; });
+      const bed = isBed(tmp.type);
+      form.querySelectorAll("[data-carcass]").forEach((l) => { l.hidden = table || bed; });
+      form.querySelectorAll("[data-bedonly]").forEach((l) => { l.hidden = !bed; });
+      // corner units have a fixed number of doors
+      form.doors.readOnly = isCorner(tmp.type);
+      if (isCorner(tmp.type)) form.doors.value = tmp.doors = Cutlist.doorCount(tmp);
       form.querySelectorAll("[data-tableonly]").forEach((l) => { l.hidden = !table; });
       form.querySelectorAll("[data-kitchenonly]").forEach((l) => { l.hidden = Cutlist.categoryOf(tmp.type) !== "kitchen"; });
       form.querySelectorAll("[data-wardrobe]").forEach((l) => { l.hidden = tmp.type !== "wardrobe"; });
-      form.querySelectorAll('[data-lbl="carcass"]').forEach((l) => { l.hidden = table; });
-      form.querySelectorAll('[data-lbl="table"]').forEach((l) => { l.hidden = !table; });
+      const kind = bed ? "bed" : table ? "table" : "carcass";
+      form.querySelectorAll("[data-lbl]").forEach((l) => { l.hidden = !l.dataset.lbl.split(" ").includes(kind); });
+      $("#bedWidths", form).innerHTML = bed ? [800, 900, 1000, 1200, 1400, 1600, 1800, 2000].map((v) => `<option value="${v}"></option>`).join("") : "";
+      $("#bedBox", form).hidden = !bed;
       if (table) $("#cabHeights", form).textContent = t("fur.tableInfo", { h: fmt(tmp.height), leg: t("leg." + tmp.legType) });
       const sagW = innerWidth(tmp);
-      $("#cabSag", form).hidden = table || !(tmp.shelves > 0 && sagW > 800);
+      $("#cabSag", form).hidden = table || bed || !(tmp.shelves > 0 && sagW > 800);
       $("#cabSag", form).textContent = t("fur.sag", { w: fmt(sagW) });
+      if (bed) {
+        const b = bedOf(tmp);
+        $("#cabHeights", form).textContent = t("fur.bedInfo", { w: fmt(b.outW), l: fmt(b.outL), s: fmt(b.sideH), n: b.bases, bw: fmt(b.baseW), bl: fmt(b.baseL) });
+        $("#bedSvg", form).innerHTML = b.sideH > 0 ? bedSvg(b) : "";
+        const msg = !b.stripFits ? t("fur.bedStripWarn", { s: fmt(b.sideH), m: fmt(Math.max(0, b.sideH - b.strip)) }) : !b.beamFits ? t("fur.bedBeamWarn") : b.head < b.top ? t("fur.bedHeadWarn") : "";
+        $("#cabSag", form).hidden = !msg;
+        $("#cabSag", form).textContent = msg;
+      }
       // drawer system fields: only with drawers; height codes depend on the system
       const sysKey = tmp.drawers > 0 ? tmp.drawerSystem : "none";
       const sys = drawerSystems()[sysKey];
@@ -1022,6 +1075,9 @@
       [hw.handleHoles, t("hw.holes")],
       [hw.runnerPairs, t("hw.runners")],
       [hw.shelfPins, t("hw.pins")],
+      [hw.bedFittings, t("hw.bedFittings")],
+      [hw.bedFeet, `${t("hw.bedFeet")} (${fmt(hw.bedFootHeight)} mm)`],
+      [hw.slatBases, `${t("hw.slatBase")} (${fmt(hw.slatBaseW)} × ${fmt(hw.slatBaseL)} mm)`],
     ].filter(([n]) => n > 0);
     return items.map(([n, label]) => `${n} × ${esc(label)}`).join(" · ");
   }
@@ -1149,7 +1205,7 @@
     });
     const table = cabForm({ table: true, name: cabType("diningTable"), type: cabType("diningTable"), w: "1600", d: "800", h: "750" });
     const cab = cabForm({ name: cabType("base"), type: cabType("base"), w: "600", d: "560", h: "720" });
-    const part = (name, len, wid, qty) => ({ kind: "form", title: t("btn.addPart"), submit: t("btn.addPart"), fields: [F(t("f.name"), name), F(t("f.lengthMm"), len), F(t("f.widthMm"), wid), F(t("f.quantity"), qty), F(t("f.material"), "18 mm", { sel: 1 })] });
+    const bed = { kind: "form", title: t("btn.addCabinet"), submit: t("btn.addCabinet"), fields: [F(t("f.name"), cabType("bed")), F(t("f.type"), cabType("bed"), { sel: 1 }), F(t("f.bedW"), "1600"), F(t("f.bedL"), "2000"), F(t("f.bedTop"), "380"), F(t("f.bedHead"), "1000"), F(t("f.bedClear"), "150"), F(t("f.bedRecess"), "100"), F(t("f.bedPlay"), "10"), F(t("role.bed.group.sides"), t("link.same"), { sel: 1 }), F(t("role.bed.front"), "18 mm", { sel: 1 })] };
     const layForm = { kind: "form", title: t("nav.layout"), fields: [F(t("lay.shape"), t("lay.s.L"), { sel: 1 }), F(t("lay.wallLen", { w: "A" }), "3600"), F(t("lay.wallLen", { w: "B" }), "2800")], buttons: [`+ ${t("lay.window")}`, `+ ${t("lay.door")}`] };
     const opening = (o) => ({
       kind: "form", title: t(o.type === "door" ? "lay.door" : "lay.window"), plan: o,
@@ -1163,7 +1219,7 @@
       start: [S({ kind: "nav" }, ["materials"]), S({ kind: "top" }, ["cabinet"]), S(cab, [1, "submit"]), S({ kind: "nav" }, ["plan"]), S({ kind: "top" }, ["export"])],
       table: [S({ kind: "top" }, ["cabinet"]), S(table, [1, 0]), S(table, [2, 3]), S(table, [4]), S(table, [5]), S(table, [6]), S(table, ["submit"])],
       cabinet: [S({ kind: "top" }, ["cabinet"]), S(cab, [1, 0]), S(cab, [2, 3, 4]), S(cab, [5, 6, 7]), S(cab, [8]), S(cab, [9]), S(cab, [10]), S(cab, ["submit"]), S({ kind: "nav" }, ["view3d"])],
-      bed: [S({ kind: "top" }, ["part"]), S(part(t("help.bed.side"), "2036", "250", "2"), [0, 1, 2, 3]), S(part(t("help.bed.side"), "2036", "250", "2"), ["submit"]), S(part(t("help.bed.foot"), "1600", "250", "1"), [0, 1, 2, 3]), S(part(t("help.bed.head"), "1636", "900", "1"), [0, 1, 2, 3]), S({ kind: "nav" }, ["plan"])],
+      bed: [S({ kind: "top" }, ["cabinet"]), S(bed, [1, 0]), S(bed, [2, 3]), S(bed, [4, 5]), S(bed, [6, 7]), S(bed, [8]), S(bed, [9, 10]), S(bed, ["submit"]), S({ kind: "nav" }, ["view3d"])],
       window: [S({ kind: "nav" }, ["layout"]), S(layForm, [0]), S(layForm, [1, 2]), S(layForm, ["b0"]), S(win, [0]), S(win, [1], ["from"]), S(win, [2, 4], ["width", "height"]), S(win, [3], ["sill"]), S(warn("lay.w.window", win), ["warn"])],
       door: [S({ kind: "nav" }, ["layout"]), S(layForm, ["b1"]), S(door, [0]), S(door, [1], ["from"]), S(door, [2, 3], ["width", "height"]), S(warn("lay.w.door", door), ["warn"])],
     };
@@ -1704,6 +1760,14 @@
 
   /** Front view: carcass, fronts, handles (dot = knob, bar = 2-point handle) and legs. */
   function cabinetSketch(c) {
+    if (isBed(c.type)) {
+      const b = bedOf(c);
+      const sc = 100 / Math.max(b.outL, b.head, 1);
+      const x0 = (110 - b.outL * sc) / 2;
+      const fl = 52 + (b.head * sc) / 2;
+      const r = (x, y, w, h, f) => `<rect x="${x0 + x * sc}" y="${fl - (y + h) * sc}" width="${Math.max(1.5, w * sc)}" height="${h * sc}" rx="1" fill="${f}" stroke="rgba(255,255,255,.7)" stroke-width=".8"/>`;
+      return `<svg class="cab-svg" viewBox="0 0 110 105" aria-hidden="true">${r(20, b.slatY + 50, b.outL - 40, 200, "rgba(255,255,255,.22)")}${r(0, b.clear, b.outL, b.sideH, "rgba(56,189,248,.35)")}${r(0, 0, 40, b.head, "rgba(168,85,247,.5)")}${r(b.outL - 40, 0, 40, b.top, "rgba(168,85,247,.5)")}</svg>`;
+    }
     if (isTable(c.type)) {
       const sc = 96 / Math.max(num(c.width), num(c.height), 1);
       const w = num(c.width) * sc;
@@ -1795,7 +1859,7 @@
             ${cabinetSketch(c)}
             <h3>${esc(c.name)}</h3>
             <div class="muted" style="font-size:13px">${esc(cabType(c.type))} · ${c.width} × ${fmt(Cutlist.cabinetHeights(c).carcass)} × ${c.depth} mm</div>
-            ${isTable(c.type) ? `<div class="muted" style="font-size:13px">${t("fur.tableCard", { n, leg: t("leg." + (c.legType || "panel")) })}</div>` : `
+            ${isBed(c.type) ? `<div class="muted" style="font-size:13px">${(() => { const b = bedOf(c); return t("fur.bedCard", { n, w: fmt(b.outW), l: fmt(b.outL), h: fmt(b.head) }); })()}</div>` : isTable(c.type) ? `<div class="muted" style="font-size:13px">${t("fur.tableCard", { n, leg: t("leg." + (c.legType || "panel")) })}</div>` : `
             <div class="muted" style="font-size:13px">${t("kit.pieces", { n, s: c.shelves, d: c.doors, dr: c.drawers })}</div>
             <div class="muted" style="font-size:13px">${(() => { const h = Cutlist.cabinetHeights(c); return t("kit.heights", { t: fmt(h.total), l: fmt(h.legs) }); })()} · ${esc(t("cab.handle." + (c.handleType || "none")))}${c.handleType === "bar" ? " " + num(c.handleSpacing, 128) + " mm" : ""}</div>`}
             <div class="actions">
@@ -1952,7 +2016,7 @@
     fitForm.addEventListener("input", () => fitUpdate(fitForm));
     fitForm.addEventListener("change", saveFit);
     $("[data-fit-all]", el).addEventListener("click", () => {
-      state.cabinets = state.cabinets.map((c) => ({ ...c, useDefaultHandle: !isTable(c.type), useDefaultLegs: legsAllowed(c.type) }));
+      state.cabinets = state.cabinets.map((c) => ({ ...c, useDefaultHandle: !noCarcass(c.type), useDefaultLegs: legsAllowed(c.type) }));
       applyFitDefaults();
       commit();
       toast(t("fit.applied"));
@@ -2229,7 +2293,7 @@
         const floor = Cutlist.FLOOR_TYPES.includes(c.type);
         return {
           id: c.id, name: c.name, type: c.type, category: Cutlist.categoryOf(c.type), legType: c.legType || "panel", rails: num(c.rails),
-          width: num(c.width), depth: num(c.depth), height: h.carcass, legs: h.legs,
+          ...(isBed(c.type) ? (() => { const bed = bedOf(c); return { width: bed.outW, depth: bed.outL, height: Math.max(bed.head, bed.top), legs: 0, bed }; })() : { width: num(c.width), depth: num(c.depth), height: h.carcass, legs: h.legs }),
           shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers),
           handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
           handleOrient: c.handleOrient || "v", handleTop: num(c.handleTop, num(state.settings.handleFromTop, 60)), handleSide: num(c.handleSide, num(state.settings.handleInset, 35)),
@@ -2835,6 +2899,11 @@
       [t("hw.hinges"), sum((h) => h.hinges), "Ø35 mm"],
       ...rows.filter(({ hw }) => hw.rails).map(({ c, hw }) => [t("hw.rails"), hw.rails, `${c.name} · ${t("hw.railNote", { l: fmt(hw.railLength) })}`]),
       ...rows.filter(({ hw }) => hw.tableLegs || hw.tableFrames).map(({ c, hw }) => [hw.tableFrames ? t("hw.frames") : t("hw.tableLegs"), hw.tableFrames || hw.tableLegs, `${c.name} · ${t("leg." + hw.tableLegType)} · ~${fmt(num(c.height) - thickOf(Cutlist.cabinetRoles(c).materials.front))} mm`]),
+      ...rows.filter(({ hw }) => hw.bedFittings).flatMap(({ c, hw }) => [
+        [t("hw.bedFittings"), hw.bedFittings, c.name],
+        [t("hw.bedFeet"), hw.bedFeet, `${c.name} · ${fmt(hw.bedFootHeight)} mm`],
+        [t("hw.slatBase"), hw.slatBases, `${c.name} · ${fmt(hw.slatBaseW)} × ${fmt(hw.slatBaseL)} mm`],
+      ]),
       ...Object.entries(barGroups).map(([sp, n]) => [t("hw.handles"), n, t("hw.barNote", { s: sp })]),
       [t("hw.knobs"), sum((h) => (h.handleType === "knob" ? h.handles : 0)), ""],
       [t("hw.holes"), sum((h) => h.handleHoles), "Ø5 mm"],

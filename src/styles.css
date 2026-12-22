@@ -597,3 +597,7 @@ body.print-drill .drill-svg .dlab { stroke: none; }
 }
 
 .fit-warn { color: #fde68a; border-left: 3px solid #f59e0b; padding-left: 8px; }
+
+.bed-svg { width: 100%; }
+.bed-svg svg { display: block; width: 100%; max-width: 520px; height: auto; margin: 0 auto; }
+#bedBox[hidden] { display: none; }

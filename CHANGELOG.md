@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22 (3)
+
+### Added
+- Bed: new furniture type under Bedroom. Type the mattress size; headboard, footboard, side boards, slat supports and (from 1400 mm) a centre beam are worked out, with a live drawing, warnings, cutting plan, 3D model and hardware list.
+- Help: the Bed guide uses the new type.
+
+### Fixed
+- Corner units keep their fixed number of doors (blind corner 1, L-corner 2) in the drilling plan and hardware list; a typed door number made them differ from the cutting plan.
+- 3D view: projects with only free-standing furniture are framed properly, deep pieces are no longer cut off.
+
+### Changed
+- The dialog and its button say "Add furniture" instead of "Add cabinet".
+
 ## 2026-12-22 (2)
 
 ### Fixed

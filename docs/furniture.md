@@ -10,6 +10,7 @@ drilling plan and hardware.
 | Tables | Dining table | 1600 × 750 × 900 | common height 720–760 mm |
 | Tables | Desk | 1400 × 740 × 700 | common height 720–750 mm; modesty panel 400 mm |
 | Tables | Coffee table | 1100 × 420 × 600 | common height 400–480 mm; lower shelf |
+| Bedroom | Bed | mattress 1600 × 2000 | frame top 380, headboard 1000 mm; see below |
 | Bedroom | Wardrobe | 1000 × 2200 × 600 | depth ≥ 580–600 mm for hanging; hat shelf 350 mm below the top, hanging rail |
 | Bedroom | Chest of drawers | 800 × 800 × 450 | 4 Blum drawers |
 | Bedroom | Bedside table | 450 × 450 × 400 | 2 Blum drawers |
@@ -27,6 +28,18 @@ drilling plan and hardware.
 - **Metal legs / wooden legs**: 4 bought legs; only the tabletop is cut.
 - **U-frame**: 2 bought metal frames; only the tabletop is cut.
 
+## Bed construction
+
+- Width and depth are the **mattress** size; the frame is worked out around it
+  with 10 mm free play in total.
+- Headboard and footboard stand on the floor and cover the outer width; the two
+  side boards sit between them (bed rail connectors, drilled with the maker's
+  template, so the drilling plan has no holes for a bed).
+- The slatted base lies on support strips, two layers per side: the 36 mm ledge
+  is wider than the free play. From 1400 mm mattress width: doubled centre beam
+  on two bought feet and two slatted bases.
+- Not a load calculation.
+
 ## Sources (sizes are common ranges, not a single standard)
 
 - Table and bedside sizes: https://www.bassettfurniture.com/blog/standard-furniture-dimensions.aspx,
@@ -37,3 +50,7 @@ drilling plan and hardware.
 - Shelf sag (span depends on load; use a sag calculator for heavy loads):
   https://www.finewoodworking.com/SkillsAndTechniques/SkillsAndTechniquesArticle.aspx?id=28101,
   https://wiki.diyfaq.org.uk/index.php/Shelves
+- Bed sizes, centre beam: https://www.ikea.com/cz/en/p/askvoll-bed-frame-white-lindbaden-s69494872
+  (160 × 200: outside 167 × 208 cm), https://www.ikea.com/ph/en/p/malm-bed-frame-blue-luroey-s89559971
+  (footboard 38, headboard 100 cm); slatted base a little smaller than the mattress:
+  https://utopia.de/ratgeber/lattenrost-selber-bauen-eine-einfache-anleitung/

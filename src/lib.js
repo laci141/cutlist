@@ -255,6 +255,8 @@
     diningTable: { width: 1600, height: 750, depth: 900, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     desk: { width: 1400, height: 740, depth: 700, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     coffeeTable: { width: 1100, height: 420, depth: 600, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    // bed: width × depth = mattress size, height = top edge of the frame from the floor
+    bed: { width: 1600, height: 380, depth: 2000, bedHead: 1000, bedClear: 150, bedRecess: 100, bedPlay: 10, shelves: 0, doors: 0, drawers: 0, legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     wardrobe: { width: 1000, height: 2200, depth: 600, shelves: 0, doors: 2, drawers: 0, rails: 1, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 192, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     dresser: { width: 800, height: 800, depth: 450, shelves: 0, doors: 0, drawers: 4, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     nightstand: { width: 450, height: 450, depth: 400, shelves: 0, doors: 0, drawers: 2, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
@@ -268,11 +270,48 @@
   const CATEGORIES = {
     kitchen: ["base", "drawer", "sink", "wall", "tall", "cornerBlind", "cornerL"],
     tables: ["diningTable", "desk", "coffeeTable"],
-    bedroom: ["wardrobe", "dresser", "nightstand"],
+    bedroom: ["bed", "wardrobe", "dresser", "nightstand"],
     living: ["bookcase", "tvUnit"],
     other: ["shoeCabinet", "box"],
   };
   const TABLE_TYPES = CATEGORIES.tables;
+  const BED_STRIP = 60; // height of the slat support strips
+  const BED_BEAM = 100; // height of the centre beam
+  const BED_BEAM_FROM = 1400; // mattress width from which a centre beam (and two slatted bases) is used
+
+  /** Doors a cabinet really gets: corner units have a fixed number, whatever was typed. */
+  const doorCount = (cab) => (cab.type === "cornerL" ? 2 : cab.type === "cornerBlind" ? 1 : Number(cab.doors) || 0);
+
+  /**
+   * Bed frame measures in mm from the mattress size.
+   * Headboard and footboard stand on the floor and cover the full outer width,
+   * the side boards sit between them (bed rail connectors) above the floor gap.
+   * The slatted base lies on strips (two layers, so the ledge is wider than the
+   * free play around the base) and, from 1400 mm, on a doubled centre beam.
+   */
+  function bedGeometry(cab, tL, tR, tEnd) {
+    const n = (v, d) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? d : Number(v));
+    const def = CABINET_DEFAULTS.bed;
+    const W = n(cab.width, def.width);
+    const L = n(cab.depth, def.depth);
+    const top = n(cab.height, def.height);
+    const clear = n(cab.bedClear, def.bedClear);
+    const recess = n(cab.bedRecess, def.bedRecess);
+    const play = n(cab.bedPlay, def.bedPlay);
+    const inW = W + play;
+    const inL = L + play;
+    const sideH = top - clear;
+    const slatY = top - recess; // the slatted base lies at this height
+    const beam = W >= BED_BEAM_FROM;
+    const bases = beam ? 2 : 1;
+    return {
+      inW, inL, outW: inW + tL + tR, outL: inL + 2 * tEnd, top, clear, sideH, slatY,
+      head: n(cab.bedHead, def.bedHead), beam, beamY: slatY - BED_BEAM, bases, baseW: W / bases, baseL: L,
+      strip: BED_STRIP, beamH: BED_BEAM,
+      stripFits: recess >= 0 && recess + BED_STRIP <= sideH, beamFits: !beam || slatY - BED_BEAM > 20,
+    };
+  }
+
   const LEG_TYPES = ["panel", "metal", "wood", "frame"];
   const categoryOf = (type) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k].includes(type)) || "other";
 
@@ -401,8 +440,9 @@
     const gap = Number(settings.frontGap) || 3;
     const { carcass, legs } = cabinetHeights(cab);
     const W = Number(cab.width) || 0;
-    const doors = Number(cab.doors) || 0;
+    const doors = doorCount(cab);
     const drawers = Number(cab.drawers) || 0;
+    const bed = cab.type === "bed" ? bedGeometry(cab, 18, 18, 18) : null;
     const fronts = doors + drawers;
     const legCount = legCountOf(cab, legs);
     const footType = legs > 0 ? cab.footType || "fixed" : "none";
@@ -431,6 +471,13 @@
       rails: cab.type === "wardrobe" ? Math.max(0, Number(cab.rails) || 0) : 0,
       railLength: cab.type === "wardrobe" ? Math.max(0, W - 2 * (Number(settings.carcassThickness) || 18) - 2) : 0,
       tableLegs: TABLE_TYPES.includes(cab.type) && (cab.legType === "metal" || cab.legType === "wood") ? 4 : 0,
+      // bed: one connector set per corner, bought feet under the centre beam, slatted bases
+      bedFittings: bed ? 4 : 0,
+      bedFeet: bed && bed.beam ? 2 : 0,
+      bedFootHeight: bed && bed.beam ? bed.beamY : 0,
+      slatBases: bed ? bed.bases : 0,
+      slatBaseW: bed ? bed.baseW : 0,
+      slatBaseL: bed ? bed.baseL : 0,
       tableFrames: TABLE_TYPES.includes(cab.type) && cab.legType === "frame" ? 2 : 0,
       tableLegType: TABLE_TYPES.includes(cab.type) ? cab.legType || "panel" : "",
       tableLegHeight: TABLE_TYPES.includes(cab.type) ? Math.max(0, (Number(cab.height) || 0) - 18) : 0,
@@ -446,6 +493,8 @@
     "Drawer side": "drawerSide", "Drawer front/back": "drawerInner",
     Tabletop: "tabletop", Leg: "leg", "Left leg": "legL", "Right leg": "legR", Rail: "rail", "Modesty panel": "modesty", "Lower shelf": "lowerShelf",
     Plinth: "plinth",
+    Headboard: "bedHead", Footboard: "bedFoot", "Side board": "bedSide", "Left side board": "bedSideL", "Right side board": "bedSideR",
+    "Slat support": "bedStrip", "Centre beam": "bedBeam",
   };
 
   const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
@@ -521,6 +570,7 @@
     };
 
     if (TABLE_TYPES.includes(cab.type)) return tableParts();
+    if (cab.type === "bed") return bedParts();
     if (mat.sideL === mat.sideR && eb.sideL === eb.sideR) {
       add("Side", H, D, 2, "sideL", BAND_FRONT, true);
     } else {
@@ -585,6 +635,22 @@
       add("Back (leg)", W - 7, H - 4, 1, "back", BAND_NONE, false);
       add("Door", H - gap, W - D - gap, 2, "front", BAND_ALL, true);
       if (cab.worktop && !settings.worktopRun) add("Worktop", W, D + 40, 2, "worktop", BAND_FRONT, true);
+      return parts;
+    }
+
+    /** Bed frame, see bedGeometry. Ends on the "front" board, sides on their own, strips and beam on "body". */
+    function bedParts() {
+      const b = bedGeometry(cab, thick(mat.sideL), thick(mat.sideR), thick(mat.front));
+      add("Headboard", b.outW, b.head, 1, "front", BAND_ALL, true);
+      add("Footboard", b.outW, b.top, 1, "front", BAND_ALL, true);
+      const long = { L1: true, L2: true, W1: false, W2: false };
+      if (mat.sideL === mat.sideR && eb.sideL === eb.sideR) add("Side board", b.inL, b.sideH, 2, "sideL", long, true);
+      else {
+        add("Left side board", b.inL, b.sideH, 1, "sideL", long, true);
+        add("Right side board", b.inL, b.sideH, 1, "sideR", long, true);
+      }
+      add("Slat support", b.inL, b.strip, 4, "body", BAND_NONE, true);
+      if (b.beam) add("Centre beam", b.inL, b.beamH, 2, "body", BAND_NONE, true);
       return parts;
     }
 
@@ -725,7 +791,7 @@
     const H = cabinetHeights(cab).carcass;
     const tbBottom = thick(mat.bottom);
     const tbTop = thick(mat.top);
-    const doors = Number(cab.doors) || 0;
+    const doors = doorCount(cab);
     const drawers = Number(cab.drawers) || 0;
     const parts = [];
     const sideL = { key: "sideL", name: "Left side", w: D, h: H, holes: [] };
@@ -836,6 +902,8 @@
   }
 
   return {
+    bedGeometry,
+    doorCount,
     drawerHandleHoles,
     drillPlan,
     drillDxf,
