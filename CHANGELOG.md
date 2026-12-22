@@ -7,6 +7,10 @@
 
 ### Fixed
 - 3D view shows the grain of drawer fronts, plinths and tabletops the way the cutting plan cuts them; before, it was always drawn vertical.
+- 3D view: the wood pattern has the same scale on every panel, without seams on tall doors or squeezed drawer fronts.
+
+### Changed
+- 3D view: stronger wood grain with growth lines and arches, so its direction is easy to see.
 
 ## 2026-12-22 (3)
 

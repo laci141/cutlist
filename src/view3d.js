@@ -11,28 +11,78 @@ const WALL_BOTTOM = 1450; // assumption: wall units hang 1450 mm above the floor
 const DOOR_OPEN = THREE.MathUtils.degToRad(100);
 
 /** Procedural wood grain texture (canvas), tinted per board. */
+const TILE_W = 700; // mm across the grain covered by one texture tile
+const TILE_L = 1800; // mm along the grain
+
+/** Wood look, grain along v. Tiles without a seam: every line is periodic along the grain and wraps across. */
 function woodTexture(base) {
+  const W = 1024;
+  const H = 2048;
   const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 512;
+  c.width = W;
+  c.height = H;
   const g = c.getContext("2d");
   g.fillStyle = base;
-  g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 140; i++) {
-    const x = Math.random() * 512;
-    const w = 0.6 + Math.random() * 2.4;
-    g.strokeStyle = `rgba(60,35,15,${0.05 + Math.random() * 0.12})`;
-    g.lineWidth = w;
-    g.beginPath();
-    g.moveTo(x, 0);
-    for (let y = 0; y <= 512; y += 32) g.lineTo(x + Math.sin(y / 60 + i) * 6, y);
-    g.stroke();
+  g.fillRect(0, 0, W, H);
+  let seed = 7; // fixed seed: the same board looks the same every time
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const TAU = Math.PI * 2;
+  const stroke = (pts, color, lw) => {
+    g.strokeStyle = color;
+    g.lineWidth = lw;
+    for (const dx of [-W, 0, W]) {
+      g.beginPath();
+      pts.forEach(([x, y], i) => (i ? g.lineTo(x + dx, y) : g.moveTo(x + dx, y)));
+      g.stroke();
+    }
+  };
+  const along = (x0, amp, k, ph) => {
+    const pts = [];
+    for (let y = -16; y <= H + 16; y += 16) pts.push([x0 + Math.sin((y / H) * TAU * k + ph) * amp + Math.sin((y / H) * TAU * (k + 2) + ph * 2) * amp * 0.3, y]);
+    return pts;
+  };
+  // soft light and dark bands
+  for (let i = 0; i < 26; i++) stroke(along(rnd() * W, 14, 1, rnd() * TAU), i % 3 ? `rgba(110,65,25,${0.05 + rnd() * 0.07})` : "rgba(255,245,225,.10)", 14 + rnd() * 34);
+  // clear growth lines
+  for (let i = 0; i < 95; i++) stroke(along(rnd() * W, 5 + rnd() * 6, 1 + Math.floor(rnd() * 2), rnd() * TAU), `rgba(92,52,20,${0.2 + rnd() * 0.32})`, 1 + rnd() * 2.6);
+  // cathedral arches: nested, pointing along the grain
+  for (const [cx, cy] of [[W * 0.3, H * 0.34], [W * 0.78, H * 0.72]]) {
+    for (let r = 0; r < 9; r++) {
+      const hw = 12 + r * 13;
+      const hl = 150 + r * 62;
+      const pts = [];
+      for (let u = -1; u <= 1.001; u += 0.05) pts.push([cx + u * hw, cy - hl * (1 - u * u) + hl * 0.45]);
+      stroke(pts, `rgba(92,52,20,${0.46 - r * 0.025})`, 2.6);
+    }
+  }
+  // short pores
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * W;
+    const y = rnd() * H;
+    stroke([[x, y], [x + rnd() * 2 - 1, y + 14 + rnd() * 34]], `rgba(70,38,14,${0.16 + rnd() * 0.2})`, 1.1);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
+}
+
+/** Texture coordinates in mm, so the grain has one scale on every panel; alongX: grain horizontal on the upright faces. */
+function grainUv(geo, w, h, d, alongX, shift) {
+  const uv = geo.attributes.uv;
+  // BoxGeometry faces: +x -x (u = z, v = y), +y -y (u = x, v = z), +z -z (u = x, v = y)
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) {
+    const [su, sv] = dims[f];
+    const lying = f === 2 || f === 3;
+    const swap = lying ? d < 4 * w : alongX; // lying boards run along x, except long rails along z
+    for (let k = f * 4; k < f * 4 + 4; k++) {
+      const u = uv.getX(k) * su;
+      const v = uv.getY(k) * sv;
+      uv.setXY(k, (swap ? v : u) / TILE_W + shift, (swap ? u : v) / TILE_L + shift * 1.7);
+    }
+  }
 }
 
 /** Look of a board from its colour or name: white, wood décor, MDF, HDF, worktop. */
@@ -113,8 +163,8 @@ export function createViewer(container, kitchen, opts = {}) {
       transparent: true,
       opacity: 1,
     });
-    // long side horizontal (bed boards): the grain runs along the length, as in the cutting plan
-    if (m.map && role.endsWith("-h")) { m.map.center.set(0.5, 0.5); m.map.rotation = Math.PI / 2; }
+    // "-h": long side horizontal, the grain runs along the length as in the cutting plan
+    m.userData.alongX = role.endsWith("-h");
     matCache.set(key, m);
     return m;
   }
@@ -123,14 +173,17 @@ export function createViewer(container, kitchen, opts = {}) {
   const drawerSteel = new THREE.MeshStandardMaterial({ color: "#9aa1ab", metalness: 0.8, roughness: 0.35, transparent: true });
 
   /** Box from a min corner and size in mm, added to a parent. */
+  let panelNo = 0;
   const tagged = []; // panels that carry a cut-plan label (exploded view)
   function box(parent, x, y, z, w, h, d, mat, tag) {
     if (w <= 0 || h <= 0 || d <= 0) return null;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w * MM, h * MM, d * MM), mat);
+    const geo = new THREE.BoxGeometry(w * MM, h * MM, d * MM);
+    // every panel starts elsewhere in the pattern: panels are not cut as one matching strip
+    if (mat.map) grainUv(geo, w, h, d, Boolean(mat.userData.alongX), ((panelNo++) * 0.381966) % 1);
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x + w / 2) * MM, (y + h / 2) * MM, (z + d / 2) * MM);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    if (mat.map) mat.map.repeat.set(Math.max(1, w / 600), Math.max(1, h / 600));
     parent.add(mesh);
     if (tag) { mesh.userData.tag = tag; tagged.push(mesh); }
     return mesh;
