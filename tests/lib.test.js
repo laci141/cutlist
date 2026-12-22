@@ -443,3 +443,36 @@ test("drilling plan shows the inside face: door and right side are mirrored", ()
   assert.ok(circles("sideL").length > 0 && circles("sideL").every((x) => x === 37));
   assert.ok(circles("sideR").length > 0 && circles("sideR").every((x) => x === 560 - 37));
 });
+
+test("bed: frame parts and hardware from the mattress size", () => {
+  const S = { carcassThickness: 18, frontGap: 3 };
+  const bed = (over = {}) => ({ id: "b", name: "B", type: "bed", ...Cutlist.CABINET_DEFAULTS.bed, ...over });
+  const by = (c) => Object.fromEntries(cabinetParts(c, S, []).map((p) => [p.partKey, [p.length, p.width, p.qty]]));
+  // 1600 x 2000 mattress + 10 mm play, 18 mm boards
+  assert.deepEqual(by(bed()), {
+    bedHead: [1646, 1000, 1], bedFoot: [1646, 380, 1], bedSide: [2010, 230, 2], bedStrip: [2010, 60, 4], bedBeam: [2010, 100, 2],
+  });
+  const g = Cutlist.bedGeometry(bed(), 18, 18, 18);
+  assert.deepEqual([g.outW, g.outL, g.slatY, g.beamY, g.bases, g.baseW], [1646, 2046, 280, 180, 2, 800]);
+  const hw = Cutlist.cabinetHardware(bed(), S);
+  assert.deepEqual([hw.bedFittings, hw.bedFeet, hw.bedFootHeight, hw.slatBases, hw.legs, hw.hinges, hw.handles, hw.shelfPins], [4, 2, 180, 2, 0, 0, 0, 0]);
+  // single bed: no centre beam, one slatted base
+  assert.equal(by(bed({ width: 900 })).bedBeam, undefined);
+  assert.deepEqual([Cutlist.cabinetHardware(bed({ width: 900 }), S).bedFeet, Cutlist.cabinetHardware(bed({ width: 900 }), S).slatBases], [0, 1]);
+  // different side boards are listed separately, thick ends make the bed longer, not the sides
+  const two = by(bed({ materials: { sideL: "a", sideR: "b" } }));
+  assert.deepEqual([two.bedSideL, two.bedSideR], [[2010, 230, 1], [2010, 230, 1]]);
+  assert.equal(Cutlist.bedGeometry(bed(), 18, 18, 36).outL, 2082);
+  assert.equal(Cutlist.bedGeometry(bed({ bedRecess: 200 }), 18, 18, 18).stripFits, false);
+  assert.equal(drillPlan(bed(), DS, []).parts.length, 0);
+});
+
+test("corner units keep their fixed door count in cutting, drilling and hardware", () => {
+  const S = { carcassThickness: 18, frontGap: 3 };
+  for (const [type, n] of [["cornerL", 2], ["cornerBlind", 1]]) for (const typed of [0, 1, 2, 3]) {
+    const c = { id: "k", name: "K", type, ...Cutlist.CABINET_DEFAULTS[type], doors: typed };
+    const cut = cabinetParts(c, S, []).filter((p) => p.partKey === "door").reduce((s, p) => s + p.qty, 0);
+    const drill = drillPlan(c, DS, []).parts.filter((p) => p.key === "door").length;
+    assert.deepEqual([cut, drill, Cutlist.cabinetHardware(c, S).hinges], [n, n, 2 * n], `${type}, typed ${typed}`);
+  }
+});
