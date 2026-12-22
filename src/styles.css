@@ -595,3 +595,5 @@ body.print-drill .drill-svg .dlab { stroke: none; }
   .hg-cursor, .hg-hit, .hg-tap .hg-v { transition: none; }
   .hg-hit.hg-tap, .hg-cursor.click { animation: none; }
 }
+
+.fit-warn { color: #fde68a; border-left: 3px solid #f59e0b; padding-left: 8px; }
