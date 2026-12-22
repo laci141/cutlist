@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-22 (6)
+
+### Fixed
+- Help on phones: the top buttons wrap instead of running out of the picture.
+- Printed drilling plan: guide lines and part numbers are dark enough for a laser printer, the right card border is no longer cut off, hole coordinates have their own line.
+
 ## 2026-12-22 (5)
 
 ### Added
