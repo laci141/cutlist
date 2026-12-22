@@ -487,10 +487,19 @@ tr.group-row td { color: var(--accent); font-weight: 600; background: rgba(56, 1
   body.print-plan #view-plan, body.print-labels #view-labels, body.print-drill #view-drill { display: flex !important; }
   /* small parts share a page, the drawing keeps one text size (about 3 mm), the table sits beside it */
   body.print-drill .drill-grid { display: block; }
-  body.print-drill .drill-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 3mm; align-items: center; break-inside: avoid; margin: 0 0 3mm; padding: 3mm; border-color: #999; background: none; }
+  body.print-drill .drill-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 3mm; align-items: center; break-inside: avoid; margin: 0 1px 3mm 0; padding: 3mm; border-color: #999; background: none; }
   body.print-drill .drill-card header { grid-column: 1 / -1; }
   body.print-drill .drill-svg.screen { display: none; }
   body.print-drill .drill-svg.paper { display: block; width: var(--pw); max-width: 100%; margin: 0; }
+  /* pale screen colours would vanish on a laser printer */
+  body.print-drill .drill-svg.paper line:not([stroke="#000"]), body.print-drill .drill-svg.paper polyline { stroke: #555; }
+  body.print-drill .drill-svg.paper text { fill: #000; }
+  body.print-drill .drill-card .pill { color: #000; border: 1px solid #000; }
+  /* narrow space beside a wide drawing: the coordinates get their own line */
+  body.print-drill .drill-table, body.print-drill .drill-table thead, body.print-drill .drill-table tbody { display: block; }
+  body.print-drill .drill-table tr { display: grid; grid-template-columns: minmax(0, 1fr) 20mm 8mm; }
+  body.print-drill .drill-table tr > :last-child { grid-column: 1 / -1; }
+  body.print-drill .drill-table tr > :not(:last-child) { border-bottom: 0; }
   body.print-drill .drill-table { min-width: 0; width: 100%; font-size: 9.5pt; }
   body.print-drill .drill-table th { font-size: 8pt; }
   body.print-drill .drill-table td, body.print-drill .drill-table th { padding: 1mm 1.5mm; min-width: 0; white-space: normal; }
@@ -599,6 +608,7 @@ body.print-drill .drill-svg .dlab { stroke: none; }
 .hg-list li:hover { background: rgba(255, 255, 255, 0.05); }
 .hg-list li.on { color: #f8fafc; background: rgba(253, 230, 138, 0.1); }
 @media (max-width: 720px) {
+  .hg-top { flex-wrap: wrap; }
   .hg-page.nav { grid-template-columns: 1fr; }
   .hg-page.with-plan { grid-template-columns: 1fr; }
   .hg-plan { max-width: 260px; }
