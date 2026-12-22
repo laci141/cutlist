@@ -43,6 +43,7 @@
           w: Number(p.length),
           h: Number(p.width),
           grain: Boolean(p.grain),
+          ...(p.flow ? { flow: true } : {}),
         });
       }
     }
@@ -116,6 +117,7 @@
       const fr = sh.free[best.f];
       sh.placed.push({
         partId: item.partId,
+        ...(item.strip ? { strip: item.strip } : {}),
         name: item.name,
         copy: item.copy,
         qty: item.qty,
@@ -187,8 +189,37 @@
     return { items: out, splitInfo };
   }
 
+  /**
+   * Pieces marked "flow" are packed as one strip along the grain (saw kerf
+   * between them) so the pattern runs through. A strip that does not fit on
+   * the board, or a board without grain, leaves the pieces separate.
+   */
+  function joinStrips(items, sheet, settings) {
+    const trim = boardTrim(sheet, settings);
+    const kerf = Math.max(0, Number(settings.kerf) || 0);
+    const out = [];
+    for (const it of items) {
+      const len = it.w * it.qty + kerf * (it.qty - 1);
+      const joins = it.flow && sheet.grain && it.grain && it.qty > 1 && len <= sheet.length - 2 * trim && it.h <= sheet.width - 2 * trim;
+      if (!joins) out.push(it);
+      else if (it.copy === 1) out.push({ ...it, w: len, strip: { n: it.qty, w: it.w, kerf } });
+    }
+    return out;
+  }
+
+  /** Cuts placed strips back into their pieces; copy 1 (the top drawer) comes first along the grain. */
+  function cutStrips(result) {
+    for (const sh of result.sheets) {
+      sh.placed = sh.placed.flatMap((p) => (p.strip
+        ? Array.from({ length: p.strip.n }, (_, i) => ({ ...p, strip: undefined, flow: true, copy: i + 1, x: p.x + i * (p.strip.w + p.strip.kerf), w: p.strip.w }))
+        : [p]));
+    }
+    return result;
+  }
+
   function optimize(parts, sheet, settings) {
-    const split0 = splitOversize(expandParts(parts).filter((i) => i.w > 0 && i.h > 0), sheet, settings);
+    const joined = joinStrips(expandParts(parts).filter((i) => i.w > 0 && i.h > 0), sheet, settings);
+    const split0 = splitOversize(joined, sheet, settings);
     const items = split0.items;
     let best = null;
     for (const sortKey of Object.keys(SORTS)) {
@@ -201,7 +232,7 @@
         }
       }
     }
-    const { sheets, unplaced } = best.result;
+    const { sheets, unplaced } = cutStrips(best.result);
     const sheetArea = sheet.length * sheet.width;
     const used = sheets.reduce((s, sh) => s + usedArea(sh), 0);
     const minSide = Math.max(0, Number(settings.minOffcut) || 0);
@@ -214,7 +245,7 @@
       })),
       unplaced,
       sheetCount: sheets.length,
-      partCount: items.length,
+      partCount: items.reduce((n, i) => n + (i.strip ? i.strip.n : 1), 0),
       usedArea: used,
       totalArea: sheets.length * sheetArea,
       utilization: sheets.length ? used / (sheets.length * sheetArea) : 0,
@@ -256,7 +287,7 @@
     desk: { width: 1400, height: 740, depth: 700, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     coffeeTable: { width: 1100, height: 420, depth: 600, shelves: 0, doors: 0, drawers: 0, legType: "panel", legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     // bed: width × depth = mattress size, height = top edge of the frame from the floor
-    bed: { width: 1600, height: 380, depth: 2000, bedHead: 1000, bedClear: 150, bedRecess: 100, bedPlay: 10, shelves: 0, doors: 0, drawers: 0, legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
+    bed: { width: 1600, height: 380, depth: 2000, bedHead: 1000, bedClear: 150, bedRecess: 100, bedPlay: 10, bedStorage: "none", shelves: 0, doors: 0, drawers: 0, legHeight: 0, heightMode: "total", handleType: "none", handleSpacing: 128, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     wardrobe: { width: 1000, height: 2200, depth: 600, shelves: 0, doors: 2, drawers: 0, rails: 1, legHeight: 0, heightMode: "carcass", handleType: "bar", handleSpacing: 192, drawerSystem: "none", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     dresser: { width: 800, height: 800, depth: 450, shelves: 0, doors: 0, drawers: 4, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
     nightstand: { width: 450, height: 450, depth: 400, shelves: 0, doors: 0, drawers: 2, legHeight: 100, heightMode: "carcass", handleType: "bar", handleSpacing: 128, drawerSystem: "tandembox", drawerHeight: "M", drawerNL: 0, drawerBoxHeight: 0 },
@@ -289,7 +320,7 @@
    * The slatted base lies on strips (two layers, so the ledge is wider than the
    * free play around the base) and, from 1400 mm, on a doubled centre beam.
    */
-  function bedGeometry(cab, tL, tR, tEnd) {
+  function bedGeometry(cab, tL, tR, tEnd, tBody = 18) {
     const n = (v, d) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? d : Number(v));
     const def = CABINET_DEFAULTS.bed;
     const W = n(cab.width, def.width);
@@ -308,8 +339,39 @@
       inW, inL, outW: inW + tL + tR, outL: inL + 2 * tEnd, top, clear, sideH, slatY,
       head: n(cab.bedHead, def.bedHead), beam, beamY: slatY - BED_BEAM, bases, baseW: W / bases, baseL: L,
       strip: BED_STRIP, beamH: BED_BEAM,
+      storage: bedStorage(cab.bedStorage, { inW, inL, clear, slatY, beam, bases, tBody }),
       stripFits: recess >= 0 && recess + BED_STRIP <= sideH, beamFits: !beam || slatY - BED_BEAM > 20,
     };
+  }
+
+  const BED_STORAGE = ["none", "drawers", "box"];
+
+  /**
+   * Storage under the bed, all sizes in mm.
+   * "drawers": two rolling drawers on each long side, under the side boards
+   * (bought casters, no runners). "box": one open box per slatted base, the
+   * base is lifted on bought gas spring hardware. Anything else: no storage.
+   */
+  function bedStorage(kind, g) {
+    const t = g.tBody;
+    if (kind === "drawers") {
+      const gap = 10; // to the floor, the side board, the ends and between the two drawers
+      const caster = 40; // assumption: height of the bought casters
+      const frontL = (g.inL - 3 * gap) / 2;
+      const frontH = g.clear - 2 * gap;
+      const boxL = frontL - 40;
+      const boxH = g.clear - caster - gap - t; // the bottom is screwed under the walls
+      const depth = Math.min(600, Math.floor(g.beam ? g.inW / 2 - t - 30 : (g.inW - 30) / 2));
+      return { kind, gap, caster, count: 4, frontL, frontH, boxL, boxH, depth, fits: boxH >= 70 && depth >= 200 };
+    }
+    if (kind === "box") {
+      const floorGap = 20;
+      const height = g.slatY - floorGap - 10; // 10 mm below the slatted base
+      const width = (g.inW - 4 * t - (g.beam ? 2 * t + 4 : 0)) / g.bases; // inside the slat supports, beside the beam
+      const length = g.inL - 10;
+      return { kind, floorGap, count: g.bases, height, width, length, fits: height >= 120 && width >= 200 };
+    }
+    return null;
   }
 
   const LEG_TYPES = ["panel", "metal", "wood", "frame"];
@@ -443,6 +505,7 @@
     const doors = doorCount(cab);
     const drawers = Number(cab.drawers) || 0;
     const bed = cab.type === "bed" ? bedGeometry(cab, 18, 18, 18) : null;
+    const store = bed && bed.storage && bed.storage.fits ? bed.storage : null;
     const fronts = doors + drawers;
     const legCount = legCountOf(cab, legs);
     const footType = legs > 0 ? cab.footType || "fixed" : "none";
@@ -475,6 +538,8 @@
       bedFittings: bed ? 4 : 0,
       bedFeet: bed && bed.beam ? 2 : 0,
       bedFootHeight: bed && bed.beam ? bed.beamY : 0,
+      casters: store && store.kind === "drawers" ? 4 * store.count : 0,
+      bedLifts: store && store.kind === "box" ? store.count : 0,
       slatBases: bed ? bed.bases : 0,
       slatBaseW: bed ? bed.baseW : 0,
       slatBaseL: bed ? bed.baseL : 0,
@@ -495,6 +560,8 @@
     Plinth: "plinth",
     Headboard: "bedHead", Footboard: "bedFoot", "Side board": "bedSide", "Left side board": "bedSideL", "Right side board": "bedSideR",
     "Slat support": "bedStrip", "Centre beam": "bedBeam",
+    "Bed drawer front": "bedDrwFront", "Bed drawer side": "bedDrwSide", "Bed drawer end": "bedDrwEnd", "Bed drawer bottom": "bedDrwBottom",
+    "Storage side": "bedBoxSide", "Storage end": "bedBoxEnd", "Storage bottom": "bedBoxBottom",
   };
 
   const BAND_FRONT = { L1: true, L2: false, W1: false, W2: false };
@@ -603,7 +670,12 @@
     if (drawers > 0) {
       // length runs along the grain; cabinets saved before this setting existed keep the horizontal grain
       const fh = (H - gap * drawers) / drawers;
-      if (cab.drawerGrain === "v") add("Drawer front", fh, W - gap, drawers, "front", BAND_ALL, true);
+      if (cab.drawerGrain === "v") {
+        add("Drawer front", fh, W - gap, drawers, "front", BAND_ALL, true);
+        // continuous grain: the fronts of one cabinet are cut from one strip
+        const last = parts[parts.length - 1];
+        if (cab.drawerFlow && drawers > 1 && last && last.partKey === "drawerFront") last.flow = true;
+      }
       else add("Drawer front", W - gap, fh, drawers, "front", BAND_ALL, true);
     }
     // drawer boxes (Blum) on the chosen drawer board
@@ -643,7 +715,7 @@
 
     /** Bed frame, see bedGeometry. Ends on the "front" board, sides on their own, strips and beam on "body". */
     function bedParts() {
-      const b = bedGeometry(cab, thick(mat.sideL), thick(mat.sideR), thick(mat.front));
+      const b = bedGeometry(cab, thick(mat.sideL), thick(mat.sideR), thick(mat.front), thick(mat.body));
       add("Headboard", b.outW, b.head, 1, "front", BAND_ALL, true);
       add("Footboard", b.outW, b.top, 1, "front", BAND_ALL, true);
       const long = { L1: true, L2: true, W1: false, W2: false };
@@ -654,6 +726,19 @@
       }
       add("Slat support", b.inL, b.strip, 4, "body", BAND_NONE, true);
       if (b.beam) add("Centre beam", b.inL, b.beamH, 2, "body", BAND_NONE, true);
+      const st = b.storage && b.storage.fits ? b.storage : null;
+      const tb = thick(mat.body);
+      if (st && st.kind === "drawers") {
+        add("Bed drawer front", st.frontL, st.frontH, st.count, "front", BAND_ALL, true);
+        add("Bed drawer side", st.depth, st.boxH, 2 * st.count, "body", BAND_FRONT, true);
+        add("Bed drawer end", st.boxL - 2 * tb, st.boxH, 2 * st.count, "body", BAND_FRONT, true);
+        add("Bed drawer bottom", st.boxL, st.depth, st.count, "body", BAND_NONE, false);
+      }
+      if (st && st.kind === "box") {
+        add("Storage side", st.length, st.height - tb, 2 * st.count, "body", BAND_FRONT, true);
+        add("Storage end", st.width - 2 * tb, st.height - tb, 2 * st.count, "body", BAND_FRONT, true);
+        add("Storage bottom", st.length, st.width, st.count, "body", BAND_NONE, false);
+      }
       return parts;
     }
 
@@ -906,6 +991,7 @@
 
   return {
     bedGeometry,
+    BED_STORAGE,
     doorCount,
     drawerHandleHoles,
     drillPlan,
