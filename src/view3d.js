@@ -283,7 +283,15 @@ export function createViewer(container, kitchen, opts = {}) {
         g.add(dg);
         const yf = yb + gap / 2 + (cab.drawers - 1 - i) * (fh + gap);
         box(dg, gap / 2, yf, 1, W - gap, fh, tf, m("front"), tag("drawerFront", cab.drawers - i, [0, 0, 1]));
-        handle(dg, cab.handleType, cab.handleSpacing, W / 2, yf + fh - 45, 1 + tf, false);
+        // same holes as the drilling plan (y from the top edge of the front)
+        const dh = globalThis.Cutlist && globalThis.Cutlist.drawerHandleHoles
+          ? globalThis.Cutlist.drawerHandleHoles(cab, W - gap, fh, cab.handleFromTop ?? 60)
+          : { vertical: false, holes: [{ x: (W - gap) / 2, y: 45 }] };
+        if (dh.holes.length) {
+          const mx = dh.holes.reduce((a, q) => a + q.x, 0) / dh.holes.length;
+          const my = dh.holes.reduce((a, q) => a + q.y, 0) / dh.holes.length;
+          handle(dg, cab.handleType, cab.handleSpacing, gap / 2 + mx, yf + fh - my, 1 + tf, dh.vertical);
+        }
         // drawer box: steel sides + board bottom/back
         const bh = Math.max(60, Math.min(fh - 40, 200));
         box(dg, th.sideL + 6, yf + 15, -nl, 16, bh, nl, drawerSteel);

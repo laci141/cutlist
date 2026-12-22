@@ -390,3 +390,42 @@ test("door handle holes follow handleTop / handleSide / orientation", () => {
   assert.deepEqual(door.holes.filter((h) => h.kind === "handle").map((h) => Math.round(door.h - h.y)), [60, 220]);
   assert.equal(holes({ ...cab, handleType: "knob" }).length, 1);
 });
+
+test("drawer handle follows the vertical / horizontal setting", () => {
+  const { drawerHandleHoles } = require("../src/lib.js");
+  const xy = (r) => r.holes.map((q) => [q.x, q.y]);
+  // no direction saved (old projects) and horizontal: centred, 45 mm from the top
+  assert.deepEqual(xy(drawerHandleHoles({ handleType: "bar", handleSpacing: 128 }, 597, 237, 60)), [[234.5, 45], [362.5, 45]]);
+  assert.deepEqual(xy(drawerHandleHoles({ handleType: "bar", handleSpacing: 128, handleOrient: "h" }, 597, 237, 60)), [[234.5, 45], [362.5, 45]]);
+  // vertical: centred across, first hole at handleTop
+  const v = drawerHandleHoles({ handleType: "bar", handleSpacing: 128, handleOrient: "v", handleTop: 50 }, 597, 357, 60);
+  assert.equal(v.vertical, true);
+  assert.deepEqual(xy(v), [[298.5, 50], [298.5, 178]]);
+  // vertical that would run past the lower edge: centred in the height
+  assert.deepEqual(xy(drawerHandleHoles({ handleType: "bar", handleSpacing: 192, handleOrient: "v", handleTop: 50 }, 597, 237, 60)), [[298.5, 22.5], [298.5, 214.5]]);
+  // does not fit at all: horizontal, fits = false
+  const no = drawerHandleHoles({ handleType: "bar", handleSpacing: 340, handleOrient: "v", handleTop: 50 }, 497, 357, 60);
+  assert.equal(no.vertical, false);
+  assert.equal(no.fits, false);
+});
+
+test("drawer handle: own direction and position override the defaults", () => {
+  const { drawerHandleHoles } = Cutlist;
+  const xy = (r) => r.holes.map((q) => [q.x, q.y]);
+  const base = { handleType: "bar", handleSpacing: 160, handleOrient: "v", handleTop: 60, handleSide: 35 };
+  // own direction wins over the door direction
+  assert.deepEqual(xy(drawerHandleHoles({ ...base, drawerHandleOrient: "h" }, 497, 357, 60)), [[168.5, 45], [328.5, 45]]);
+  assert.deepEqual(xy(drawerHandleHoles({ ...base, handleOrient: "h", drawerHandleOrient: "v" }, 497, 357, 60)), [[248.5, 60], [248.5, 220]]);
+  // own top and side, seen from the front
+  assert.deepEqual(xy(drawerHandleHoles({ ...base, drawerHandleOrient: "h", drawerHandleTop: 80, drawerHandleAlign: "left", drawerHandleSide: 50 }, 497, 357, 60)), [[50, 80], [210, 80]]);
+  assert.deepEqual(xy(drawerHandleHoles({ ...base, drawerHandleAlign: "right", drawerHandleSide: 50 }, 497, 357, 60)), [[447, 60], [447, 220]]);
+  // too low: moved up, 15 mm stays free
+  const low = drawerHandleHoles({ ...base, drawerHandleTop: 300 }, 497, 357, 60);
+  assert.equal(low.moved, true);
+  assert.equal(low.holes[1].y, 342);
+  assert.equal(drawerHandleHoles({ ...base, handleSpacing: 480, drawerHandleOrient: "h" }, 497, 357, 60).wide, true);
+  // the drilling plan shows the inside face, so left becomes right
+  const cab = { ...Cutlist.CABINET_DEFAULTS.drawer, ...base, id: "x", type: "drawer", width: 500, height: 720, drawers: 2, drawerHandleAlign: "left", drawerHandleSide: 50 };
+  const front = Cutlist.drillPlan(cab, { frontGap: 3, carcassThickness: 18 }).parts.find((p) => p.key === "drawerFront");
+  assert.deepEqual(front.holes.map((h) => [h.x, h.y]), [[447, 60], [447, 220]]);
+});

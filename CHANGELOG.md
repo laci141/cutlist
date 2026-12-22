@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22
+
+### Added
+- Cabinet dialog: "Handle on drawers" box with its own direction, height from the top and position across (centred, from the left, from the right), with a live front-view drawing; empty fields keep the default.
+- Warnings when a handle does not fit on the drawer front or had to be moved to stay 15 mm inside the edge.
+
+### Fixed
+- Drawer handles follow the vertical / horizontal setting in the 3D view, the drilling plan and the furniture card; before, they were always horizontal.
+
+### Changed
+- Cabinets with drawers only no longer show the door handle position fields, which had no effect on drawers.
+
 ## 2026-12-21 (3)
 
 ### Changed

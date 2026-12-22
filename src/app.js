@@ -478,19 +478,20 @@
         <input type="hidden" name="handleType" value="${c.handleType || "none"}">
         <div class="fit-chips">${["none", "knob", "bar"].map((k) => chip("handleType", k, t("cab.handle." + k), c.handleType || "none")).join("")}</div>
         <div class="fit-panel" data-panel="handle">
-          <div class="fit-svg" data-svg="handle"></div>
+          <div class="fit-svg" data-svg="handle" data-dooronly></div>
           <div class="grid cols-2">
-            <label class="field">${t("fit.orient")}${sel("handleOrient", [["v", t("fit.orient.v")], ["h", t("fit.orient.h")]], c.handleOrient || "v")}</label>
+            <label class="field" data-dooronly>${t("fit.orient")}${sel("handleOrient", [["v", t("fit.orient.v")], ["h", t("fit.orient.h")]], c.handleOrient || "v")}</label>
             <label class="field" data-bar>${t("fit.spacing")}${inp("handleSpacing", c.handleSpacing ?? 128, 'list="fitSpacings"')}</label>
-            <label class="field">${t("fit.hole1")}${inp("handleTop", c.handleTop ?? 60)}</label>
-            <label class="field" data-bar><span data-orient="v">${t("fit.hole2")}</span><span data-orient="h">${t("fit.hole2side")}</span>${inp("handleHole2", "")}</label>
-            <label class="field">${t("fit.side")}${inp("handleSide", c.handleSide ?? 35)}</label>
+            <label class="field" data-dooronly>${t("fit.hole1")}${inp("handleTop", c.handleTop ?? 60)}</label>
+            <label class="field" data-bar data-hole2><span data-orient="v">${t("fit.hole2")}</span><span data-orient="h">${t("fit.hole2side")}</span>${inp("handleHole2", "")}</label>
+            <label class="field" data-dooronly>${t("fit.side")}${inp("handleSide", c.handleSide ?? 35)}</label>
             <p class="hint fit-wallnote">${t("fit.wallNote")}</p>
           </div>
           <datalist id="fitSpacings">${Cutlist.HANDLE_SPACINGS.map((v) => `<option value="${v}">`).join("")}</datalist>
-          <p class="hint">${t("fit.handleHint")}</p>
+          <p class="hint" data-dooronly>${t("fit.handleHint")}</p>
         </div>
       </fieldset>
+      ${withDefault ? drawerHandleFields(c, inp, sel) : ""}
       <fieldset class="fit" data-fit="legs">
         ${legend(t("fit.legs"), "useDefaultLegs")}
         <input type="hidden" name="footType" value="${c.footType || "none"}">
@@ -510,6 +511,86 @@
         </div>
       </fieldset>
       </div>`;
+  }
+
+  /** Handle on the drawer fronts of one cabinet: own direction and position, empty = default. */
+  function drawerHandleFields(c, inp, sel) {
+    return `<fieldset class="fit" data-fit="drawerHandle">
+        <legend><span>${t("fit.drawerTitle")}</span></legend>
+        <div class="fit-panel">
+          <div class="fit-svg" data-svg="drawerHandle"></div>
+          <div class="grid cols-2">
+            <label class="field" data-dbar>${t("fit.orient")}${sel("drawerHandleOrient", [["", t("fit.default")], ["v", t("fit.orient.v")], ["h", t("fit.orient.h")]], c.drawerHandleOrient || "")}</label>
+            <label class="field">${t("fit.hole1")}${inp("drawerHandleTop", c.drawerHandleTop ?? "")}</label>
+            <label class="field">${t("fit.align")}${sel("drawerHandleAlign", [["center", t("fit.align.center")], ["left", t("fit.align.left")], ["right", t("fit.align.right")]], c.drawerHandleAlign || "center")}</label>
+            <label class="field" data-dside>${t("fit.side")}${inp("drawerHandleSide", c.drawerHandleSide ?? "")}</label>
+          </div>
+          <p class="hint fit-warn" data-dwarn hidden></p>
+          <p class="hint">${t("fit.drawerHint")}</p>
+        </div>
+      </fieldset>`;
+  }
+
+  /** Live update of the drawer handle section: placeholders, drawing, warnings. */
+  function drawerHandleUpdate(form, cab) {
+    const box = form.querySelector('[data-fit="drawerHandle"]');
+    if (!box) return;
+    const on = cab.drawers > 0 && !isTable(cab.type);
+    const drawersOnly = on && !(cab.doors > 0);
+    // cabinets without doors: the door position fields have no effect, hide them
+    form.querySelectorAll("[data-dooronly]").forEach((l) => { l.hidden = drawersOnly; });
+    if (drawersOnly) form.querySelector("[data-hole2]").hidden = true;
+    box.hidden = !on || cab.handleType === "none";
+    if (box.hidden) return;
+    const gap = num(state.settings.frontGap, 3) || 3;
+    const w = cab.width - gap;
+    const h = (Cutlist.cabinetHeights(cab).carcass - gap * cab.drawers) / cab.drawers;
+    if (!(w > 0) || !(h > 0)) return;
+    const fromTop = num(state.settings.handleFromTop, 60);
+    const r = Cutlist.drawerHandleHoles(cab, w, h, fromTop);
+    const def = Cutlist.drawerHandleHoles({ ...cab, drawerHandleTop: "" }, w, h, fromTop);
+    const bar = cab.handleType === "bar";
+    box.querySelector("[data-dbar]").hidden = !bar;
+    box.querySelector("[data-dside]").hidden = cab.drawerHandleAlign === "center";
+    form.drawerHandleOrient.options[0].textContent = `${t("fit.default")} (${t(cab.handleOrient === "h" ? "fit.orient.h" : "fit.orient.v").toLowerCase()})`;
+    form.drawerHandleTop.placeholder = fmt(def.holes[0].y, 1);
+    form.drawerHandleSide.placeholder = fmt(cab.handleSide, 1);
+    const warn = box.querySelector("[data-dwarn]");
+    const msg = !r.fits ? t("fit.drawerNoFit", { sp: fmt(cab.handleSpacing), h: fmt(h, 1), max: fmt(Math.floor(h - 30)) })
+      : r.wide ? t("fit.drawerWide", { sp: fmt(cab.handleSpacing), w: fmt(w, 1), max: fmt(Math.floor(w - 30)) })
+        : r.moved ? t("fit.drawerMoved") : "";
+    warn.hidden = !msg;
+    warn.textContent = msg;
+    box.querySelector('[data-svg="drawerHandle"]').innerHTML = drawerHandleSvg(w, h, r, cab.drawerHandleAlign);
+  }
+
+  /** Drawer front seen from the front, true proportions, with the handle holes and measures. */
+  function drawerHandleSvg(w, h, r, align) {
+    const sc = Math.min(150 / w, 150 / h);
+    const W = w * sc, H = h * sc, X0 = 8 + (150 - W) / 2, Y0 = 26;
+    const ink = "#e6ebf5", numc = "#fff1b3";
+    const pts = r.holes.map((q) => [X0 + q.x * sc, Y0 + q.y * sc]);
+    const ln = (xa, ya, xb, yb) => `<line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="${ink}" stroke-width=".9"/>`;
+    const txt = (x, y, s, a = "middle") => `<text x="${x}" y="${y}" fill="${numc}" font-size="12" font-weight="700" text-anchor="${a}">${esc(s)}</text>`;
+    const xr = X0 + W;
+    const dimV = (dx, y, s) => ln(dx, Y0, dx, y) + ln(dx - 4, Y0, dx + 4, Y0) + ln(dx - 4, y, dx + 4, y) + txt(dx + 6, (Y0 + y) / 2 + 4, s, "start");
+    let out = `<rect x="${X0}" y="${Y0}" width="${W}" height="${H}" rx="3" fill="rgba(190,205,230,.28)" stroke="rgba(255,255,255,.9)" stroke-width="1.2"/>`;
+    if (pts.length === 2) out += `<line x1="${pts[0][0]}" y1="${pts[0][1]}" x2="${pts[1][0]}" y2="${pts[1][1]}" stroke="#eef1f7" stroke-width="4" stroke-linecap="round"/>`;
+    out += pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ff6b6b" stroke="#fff"/>`).join("");
+    out += dimV(xr + 9, pts[0][1], "①");
+    if (r.vertical) out += dimV(xr + 34, pts[1][1], "②");
+    // distance from the left (or right) edge to the nearest hole, below the front
+    const right = align === "right" && !r.wide;
+    const near = right ? pts[pts.length - 1][0] : pts[0][0];
+    const [xa, xb] = right ? [near, xr] : [X0, near];
+    const yb = Y0 + H + 12;
+    out += ln(xa, yb, xb, yb) + ln(xa, yb - 4, xa, yb + 4) + ln(xb, yb - 4, xb, yb + 4) + txt((xa + xb) / 2, yb + 15, "③");
+    const side = right ? w - r.holes[r.holes.length - 1].x : r.holes[0].x;
+    const rows = [`① ${fmt(r.holes[0].y, 1)}${r.vertical ? `   ② ${fmt(r.holes[1].y, 1)}` : ""}`, `③ ${fmt(side, 1)}`];
+    out += `<text x="${X0}" y="14" fill="#cbd5e6" font-size="10.5">${esc(t("fit.drawerView"))} · ${fmt(w, 1)} × ${fmt(h, 1)}</text>`;
+    rows.forEach((s, k) => { out += txt(X0, yb + 36 + k * 17, s, "start"); });
+    const hh = yb + 60;
+    return `<svg viewBox="0 0 228 ${hh}" width="228" height="${hh}" role="img" aria-label="${esc(t("fit.drawerTitle"))}">${out}</svg>`;
   }
 
   /** Fills a fitting form with values (inputs + chips). */
@@ -639,6 +720,10 @@
       drawers: Math.max(0, Math.round(num(f.get("drawers")))),
       heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
       ...fitOfForm(form, f, type),
+      drawerHandleOrient: ["v", "h"].includes(f.get("drawerHandleOrient")) ? String(f.get("drawerHandleOrient")) : "",
+      drawerHandleTop: String(f.get("drawerHandleTop") || "").trim() === "" ? "" : Math.max(0, num(f.get("drawerHandleTop"))),
+      drawerHandleAlign: ["left", "right"].includes(f.get("drawerHandleAlign")) ? String(f.get("drawerHandleAlign")) : "center",
+      drawerHandleSide: String(f.get("drawerHandleSide") || "").trim() === "" ? "" : Math.max(0, num(f.get("drawerHandleSide"))),
       materials: Object.fromEntries(BOARD_ROLES.map((r) => [r, String(f.get("mat_" + r) || Cutlist.ROLE_DEFAULTS[r])])),
       edges: Object.fromEntries(EDGE_ROLES.map((r) => [r, String(f.get("eb_" + r) || Cutlist.EDGE_DEFAULTS[r] || Cutlist.EDGE_DEFAULTS.body)])),
       worktop: f.get("worktop") === "on",
@@ -805,6 +890,7 @@
       const tr = thickOf(tmp.materials.sideR);
       $("#cabHeights", form).innerHTML = `${esc(t("cab.heightSummary", { c: fmt(h.carcass), l: fmt(h.legs), t: fmt(h.total) }))}<br>${esc(t("cab.innerWidth", { w: fmt(tmp.width), l: fmt(tl, 1), r: fmt(tr, 1), i: fmt(innerWidth(tmp), 1) }))}`;
       fitUpdate(form, tmp.type);
+      drawerHandleUpdate(form, tmp);
       $("[data-fitbox]", form).hidden = isTable(tmp.type);
       form.querySelector('[data-fit="legs"]').hidden = !legsAllowed(tmp.type);
       const floor = Cutlist.FLOOR_TYPES.includes(tmp.type);
@@ -1654,7 +1740,11 @@
       const dh = h / c.drawers;
       for (let i = 0; i < c.drawers; i++) {
         fronts += `<rect x="${x0 + 1}" y="${y0 + i * dh + 1}" width="${w - 2}" height="${dh - 2}" rx="1.5" fill="rgba(168,85,247,.35)" stroke="rgba(255,255,255,.6)"/>`;
-        fronts += handle(x0 + w / 2, y0 + i * dh + Math.min(6, dh / 2), false);
+        const r = Cutlist.drawerHandleHoles(c, c.width, carcass / c.drawers, num(state.settings.handleFromTop, 60));
+        if (r.holes.length) {
+          const mid = (k) => (r.holes[0][k] + r.holes[r.holes.length - 1][k]) / 2;
+          fronts += handle(x0 + mid("x") * sc, y0 + i * dh + mid("y") * sc, r.vertical);
+        }
       }
     } else if (c.doors > 0) {
       const dw = w / c.doors;
@@ -2143,6 +2233,8 @@
           shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers),
           handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
           handleOrient: c.handleOrient || "v", handleTop: num(c.handleTop, num(state.settings.handleFromTop, 60)), handleSide: num(c.handleSide, num(state.settings.handleInset, 35)),
+          drawerHandleOrient: c.drawerHandleOrient || "", drawerHandleTop: c.drawerHandleTop ?? "", drawerHandleAlign: c.drawerHandleAlign || "center", drawerHandleSide: c.drawerHandleSide ?? "",
+          handleFromTop: num(state.settings.handleFromTop, 60),
           legCount: Cutlist.legCountOf(c, h.legs), plinth: c.footType === "plinth" ? (num(c.plinthHeight) > 0 ? num(c.plinthHeight) : h.legs) : 0,
           worktop: Boolean(c.worktop) && floor && !run, floor, gap: num(state.settings.frontGap, 3), blind: num(c.blind, 600),
           place: lay.placements[c.id] ? { origin: lay.placements[c.id].origin, rot: lay.placements[c.id].rot, y: lay.placements[c.id].y } : null,

@@ -653,6 +653,52 @@
   }
 
   /**
+   * Handle holes on a drawer front of w x h, seen from the front (x from the left, y from the top edge).
+   * Own drawer settings, each falls back when empty:
+   *   drawerHandleOrient "v" | "h"  -> handleOrient (none saved: horizontal)
+   *   drawerHandleTop    mm         -> horizontal and knob 45, vertical handleTop
+   *   drawerHandleAlign  "center" | "left" | "right" -> center
+   *   drawerHandleSide   mm from that side to the nearest hole -> handleSide
+   * Holes stay at least 15 mm inside the front (moved = true when a value had to change).
+   * A vertical bar longer than the front (spacing > h - 30) becomes horizontal: fits = false.
+   * A horizontal bar longer than the front (spacing > w - 30) is centred: wide = true.
+   */
+  function drawerHandleHoles(c, w, h, fromTop) {
+    const M = 15;
+    const given = (v) => v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v));
+    const type = c.handleType || "none";
+    if (type === "none") return { vertical: false, fits: true, moved: false, wide: false, holes: [] };
+    const bar = type === "bar";
+    const sp = bar ? Number(c.handleSpacing) || 128 : 0;
+    const wantV = bar && (c.drawerHandleOrient || c.handleOrient) === "v";
+    const fits = !(wantV && sp > h - 2 * M);
+    const vertical = wantV && fits;
+    const lenX = vertical ? 0 : sp;
+    const lenY = vertical ? sp : 0;
+    let moved = false;
+    const clamp = (v, max) => {
+      const r = Math.max(M, Math.min(max, v));
+      if (Math.abs(r - v) > 0.05) moved = true;
+      return r;
+    };
+    let y;
+    if (given(c.drawerHandleTop)) y = clamp(Number(c.drawerHandleTop), h - M - lenY);
+    else if (vertical) {
+      const top = given(c.handleTop) ? Number(c.handleTop) : fromTop;
+      y = top + sp <= h - M ? top : (h - sp) / 2;
+    } else y = Math.min(45, h / 2);
+    const wide = lenX > w - 2 * M;
+    const align = wide ? "center" : c.drawerHandleAlign || "center";
+    let x = (w - lenX) / 2;
+    if (align === "left" || align === "right") {
+      const side = clamp(given(c.drawerHandleSide) ? Number(c.drawerHandleSide) : given(c.handleSide) ? Number(c.handleSide) : 35, w - M - lenX);
+      x = align === "left" ? side : w - side - lenX;
+    }
+    const holes = bar ? [{ x, y }, { x: x + lenX, y: y + lenY }] : [{ x, y }];
+    return { vertical, fits, moved, wide, holes };
+  }
+
+  /**
    * Drilling plan of one cabinet. Coordinates per part in mm, seen from the
    * inside face: sides x = from the front edge, y = from the top; fronts
    * x = from the left edge, y = from the top. Hole kinds: cup (Ø35 hinge
@@ -754,9 +800,9 @@
           if (type === "bar") push(xAt(side + sp), yAt(top));
         }
       } else {
-        const y = Math.min(45, part.h / 2);
-        if (type === "knob") push(part.w / 2, y);
-        else for (const s of [-1, 1]) push(part.w / 2 + (s * sp) / 2, y);
+        const r = drawerHandleHoles(c, part.w, part.h, set.handleFromTop);
+        // the plan shows the inside face: mirror x, keep the holes in reading order
+        for (const q of r.holes.map((o) => ({ x: part.w - o.x, y: o.y })).sort((p, q2) => p.x - q2.x || p.y - q2.y)) push(q.x, q.y);
       }
     }
   }
@@ -787,6 +833,7 @@
   }
 
   return {
+    drawerHandleHoles,
     drillPlan,
     drillDxf,
     hingePositions,
