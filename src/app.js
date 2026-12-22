@@ -724,6 +724,7 @@
       drawers: Math.max(0, Math.round(num(f.get("drawers")))),
       heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
       ...fitOfForm(form, f, type),
+      drawerGrain: f.get("drawerGrain") === "v" ? "v" : "h",
       drawerHandleOrient: ["v", "h"].includes(f.get("drawerHandleOrient")) ? String(f.get("drawerHandleOrient")) : "",
       drawerHandleTop: String(f.get("drawerHandleTop") || "").trim() === "" ? "" : Math.max(0, num(f.get("drawerHandleTop"))),
       drawerHandleAlign: ["left", "right"].includes(f.get("drawerHandleAlign")) ? String(f.get("drawerHandleAlign")) : "center",
@@ -867,7 +868,7 @@
     const isNew = !cab;
     const type = (cab && cab.type) || newType || "base";
     const d = state.cabDefaults || defaultCabRoles();
-    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], ...fitForType(type), materials: { ...d.materials }, edges: { ...d.edges }, worktop: d.worktop, ...(cab || {}) };
+    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], ...fitForType(type), ...(isNew ? { drawerGrain: "v" } : {}), materials: { ...d.materials }, edges: { ...d.edges }, worktop: d.worktop, ...(cab || {}) };
     const opt = (value, current, label) => `<option value="${value}" ${String(value) === String(current) ? "selected" : ""}>${esc(label)}</option>`;
     const { form } = openModal({
       title: t(isNew ? "cab.addTitle" : "cab.editTitle"),
@@ -888,6 +889,7 @@
           <label class="field" data-carcass>${t("f.shelves")}<input name="shelves" type="number" min="0" step="1" value="${c.shelves}"></label>
           <label class="field" data-carcass>${t("f.doors")}<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
           <label class="field" data-carcass>${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
+          <label class="field" data-drawer>${t("f.drawerGrain")}<select name="drawerGrain">${opt("v", c.drawerGrain || "h", t("f.drawerGrain.v"))}${opt("h", c.drawerGrain || "h", t("f.drawerGrain.h"))}</select></label>
           <label class="field" data-drawer>${t("dr.system")}<select name="drawerSystem">${opt("none", c.drawerSystem, t("dr.none"))}${["tandembox", "legrabox", "movento"].map((k) => opt(k, c.drawerSystem, Cutlist.DRAWER_SYSTEMS[k].label)).join("")}</select></label>
           <label class="field" data-drawer data-metal>${t("dr.height")}<select name="drawerHeight"></select></label>
           <label class="field" data-drawer>${t("dr.nl")}<select name="drawerNL">${opt(0, c.drawerNL || 0, t("dr.auto"))}${Cutlist.NOMINAL_LENGTHS.map((v) => opt(v, c.drawerNL, v + " mm")).join("")}</select></label>
@@ -2297,6 +2299,7 @@
           shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers),
           handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
           handleOrient: c.handleOrient || "v", handleTop: num(c.handleTop, num(state.settings.handleFromTop, 60)), handleSide: num(c.handleSide, num(state.settings.handleInset, 35)),
+          drawerGrain: c.drawerGrain === "v" ? "v" : "h",
           drawerHandleOrient: c.drawerHandleOrient || "", drawerHandleTop: c.drawerHandleTop ?? "", drawerHandleAlign: c.drawerHandleAlign || "center", drawerHandleSide: c.drawerHandleSide ?? "",
           handleFromTop: num(state.settings.handleFromTop, 60),
           legCount: Cutlist.legCountOf(c, h.legs), plinth: c.footType === "plinth" ? (num(c.plinthHeight) > 0 ? num(c.plinthHeight) : h.legs) : 0,

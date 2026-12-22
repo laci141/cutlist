@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22 (4)
+
+### Added
+- Drawer fronts: grain direction per cabinet, vertical like the doors (default for new cabinets) or horizontal. Saved cabinets keep the horizontal grain, so their cutting plan does not change.
+
+### Fixed
+- 3D view shows the grain of drawer fronts, plinths and tabletops the way the cutting plan cuts them; before, it was always drawn vertical.
+
 ## 2026-12-22 (3)
 
 ### Added

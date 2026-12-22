@@ -476,3 +476,14 @@ test("corner units keep their fixed door count in cutting, drilling and hardware
     assert.deepEqual([cut, drill, Cutlist.cabinetHardware(c, S).hinges], [n, n, 2 * n], `${type}, typed ${typed}`);
   }
 });
+
+test("drawer front grain: vertical swaps length and width, saved cabinets stay horizontal", () => {
+  const S = { carcassThickness: 18, frontGap: 3 };
+  const c = { id: "d", name: "D", type: "drawer", ...Cutlist.CABINET_DEFAULTS.drawer };
+  const front = (over) => { const p = cabinetParts({ ...c, ...over }, S, []).find((q) => q.partKey === "drawerFront"); return [p.length, p.width, p.qty, p.grain]; };
+  assert.deepEqual(front({}), [597, 237, 3, true]);
+  assert.deepEqual(front({ drawerGrain: "h" }), [597, 237, 3, true]);
+  assert.deepEqual(front({ drawerGrain: "v" }), [237, 597, 3, true]);
+  // the drilling plan does not depend on the grain
+  assert.deepEqual(drillPlan({ ...c, drawerGrain: "v" }, DS, []), drillPlan(c, DS, []));
+});

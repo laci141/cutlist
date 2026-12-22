@@ -206,7 +206,7 @@ export function createViewer(container, kitchen, opts = {}) {
     g.userData.cabinet = cab;
     const { width: W, depth: D, height: H, legs: L } = cab;
     const th = cab.thick;
-    const m = (role) => material(cab.boards[role], role);
+    const m = (role) => material(cab.boards[role.replace("-h", "")], role);
     const yb = L; // carcass bottom
     // legs
     if (L > 0) {
@@ -219,7 +219,7 @@ export function createViewer(container, kitchen, opts = {}) {
         g.add(leg);
       }
     }
-    if (cab.plinth > 0 && L > 0) box(g, 0, 0, -60, W, Math.min(cab.plinth, L), 16, m("front"), { key: "plinth", copy: 1, dir: [0, -0.6, 1], label: ((cab.labels || {}).plinth || [])[0] || "" });
+    if (cab.plinth > 0 && L > 0) box(g, 0, 0, -60, W, Math.min(cab.plinth, L), 16, m("front-h"), { key: "plinth", copy: 1, dir: [0, -0.6, 1], label: ((cab.labels || {}).plinth || [])[0] || "" });
     const zb = -D; // back face
     const lab = cab.labels || {};
     const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
@@ -285,7 +285,7 @@ export function createViewer(container, kitchen, opts = {}) {
         const dg = new THREE.Group();
         g.add(dg);
         const yf = yb + gap / 2 + (cab.drawers - 1 - i) * (fh + gap);
-        box(dg, gap / 2, yf, 1, W - gap, fh, tf, m("front"), tag("drawerFront", cab.drawers - i, [0, 0, 1]));
+        box(dg, gap / 2, yf, 1, W - gap, fh, tf, m(cab.drawerGrain === "v" ? "front" : "front-h"), tag("drawerFront", cab.drawers - i, [0, 0, 1]));
         // same holes as the drilling plan (y from the top edge of the front)
         const dh = globalThis.Cutlist && globalThis.Cutlist.drawerHandleHoles
           ? globalThis.Cutlist.drawerHandleHoles(cab, W - gap, fh, cab.handleFromTop ?? 60)
@@ -320,7 +320,7 @@ export function createViewer(container, kitchen, opts = {}) {
     const H = cab.height;
     const L = cab.legs;
     const th = cab.thick;
-    const m = (role) => material(cab.boards[role], role);
+    const m = (role) => material(cab.boards[role.replace("-h", "")], role);
     const legLen = W - D; // leg along wall B, in front of the A part
     box(g, W - D, L, 0, D, th.bottom, legLen, m("bottom"));
     box(g, W - D, L, legLen - th.sideR, D, H, th.sideR, m("sideR"));
@@ -343,12 +343,12 @@ export function createViewer(container, kitchen, opts = {}) {
     const D = cab.depth;
     const Ht = cab.height;
     const th = cab.thick;
-    const m = (role) => material(cab.boards[role], role);
+    const m = (role) => material(cab.boards[role.replace("-h", "")], role);
     const lab = cab.labels || {};
     const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
     const tTop = th.front;
     const legH = Ht - tTop;
-    box(g, 0, legH, -D, W, tTop, D, m("front"), tag("tabletop", 1, [0, 1.4, 0]));
+    box(g, 0, legH, -D, W, tTop, D, m("front-h"), tag("tabletop", 1, [0, 1.4, 0]));
     const lt = cab.legType || "panel";
     if (lt === "panel") {
       box(g, 50, 0, -D + 50, th.sideL, legH, D - 100, m("sideL"), tag(cab.sameSides !== false ? "leg" : "legL", 1, [-1, 0, 0]));
