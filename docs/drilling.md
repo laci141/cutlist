@@ -2,7 +2,7 @@
 
 Generated per cabinet in the **Drilling plan** view. Drawings show the inside
 face of each part: x from the front edge (sides) or left edge (fronts),
-y from the top edge. Print = one part per page at 1:5; DXF = one layer per
+y from the top edge. Print = small parts share an A4 page; DXF = one layer per
 hole type for CNC.
 
 | Hole | Rule | Source |
@@ -10,7 +10,9 @@ hole type for CNC.
 | Hinge cup | Ø35 × 13 mm, centre = boring distance + 17.5 mm from the hinge edge (boring distance 3–7 mm, default 5) | Blum CLIP top, bro021 p21 |
 | Hinge positions | 100 mm (or 80 / custom) from top and bottom, extra hinges evenly between; count by door height (≤900: 2, ≤1600: 3, ≤2000: 4, more: 5) | app setting / rule of thumb |
 | Mounting plate | 37/32 system: 2 holes Ø5 × 13 at 37 mm from the front edge, ±16 mm around the hinge height | Blum 37/32 plates |
-| Shelf pins | full rows, Ø5 × 13, 37 mm from front and back, 32 mm pitch | System 32 |
+| Hinges on the 32 mm row (new cabinets) | hinges a multiple of 32 mm apart, equal distance at both ends: the end hinges move at most 8 mm from the set distance, middle hinges to the nearest row hole; plates and shelf pins share one row | System 32, Blum Process 32 |
+| Shelf pins | rows of Ø5 × 13, 37 mm from front and back, 32 mm pitch; a hole shared with a mounting plate is drilled once | System 32 |
+| Shelf pins beside exact hinges (older cabinets) | a height closer than 10 mm (centre to centre) to a plate hole is left out on both sides, front and back | app rule: 5 mm of board stays between the holes |
 | Handles | Ø5 through; bar handles at the chosen hole spacing, knobs one hole; door handles at "handle from door edge" / "from top" | app settings |
 | Runner screws (TANDEMBOX antaro 578M) | from the front edge, by NL: 270: 19, 37, 133 · 300–350: 19, 37, 133, 165 · 400: 19, 37, 165, 229 · 450: 19, 37, 165, 261 · 500–650: 19, 37, 261, 293 | Blum cme108331 p42 |
 | Runner screws (LEGRABOX 750) | 270: 19, 37, 69, 197 · 300–350: 19, 37, 69, 229, 261 · 400–500: 19, 37, 69, 243, 261, 293 · 550–650: + 357 | Blum cme172774 p74 |

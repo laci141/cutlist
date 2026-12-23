@@ -531,3 +531,43 @@ test("continuous grain: the drawer fronts are cut from one strip, in order along
   // a strip longer than the board falls back to separate pieces
   assert.equal(fronts(cab, { length: 600, width: 2070, grain: true }).r.unplaced.length, 0);
 });
+
+test("shelf pins never run into hinge plate holes, whatever the cabinet height", () => {
+  const S = { ...DS };
+  const make = (over) => drillPlan({ id: "h", type: "base", width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, handleType: "none", ...over }, S, []);
+  for (const hingeGrid of [undefined, true]) {
+    for (const hingeOffset of [80, 100]) {
+      for (let height = 400; height <= 2400; height += 1) {
+        const p = drillPlan({ id: "h", type: "tall", width: 600, height, depth: 560, shelves: 1, doors: height % 2 ? 1 : 2, drawers: 0, handleType: "none", hingeGrid }, { ...S, hingeOffset }, []);
+        for (const side of p.parts.filter((x) => x.key.startsWith("side"))) {
+          const front = side.holes.filter((h) => h.x === 37).map((h) => h.y).sort((a, b) => a - b);
+          for (let i = 1; i < front.length; i++) assert.ok(front[i] - front[i - 1] >= 10 - 1e-6, `${height} ${hingeGrid}: ${front[i - 1]} / ${front[i]}`);
+        }
+      }
+    }
+  }
+  // saved cabinet: hinges stay where they were, the blocked heights are gone on both sides, front and back
+  const old = make({});
+  assert.deepEqual(old.parts.find((x) => x.key === "door").holes.map((h) => h.y), [100, 617]);
+  for (const key of ["sideL", "sideR"]) {
+    const pins = old.parts.find((x) => x.key === key).holes.filter((h) => h.kind === "pin");
+    assert.equal(pins.length, 28);
+    assert.ok(!pins.some((h) => [82, 114, 594, 626].includes(h.y)));
+  }
+});
+
+test("hinges on the 32 mm row: equal at both ends, plates and pins share one row", () => {
+  assert.deepEqual(hingePositions(717, 2, 100, true), [102.5, 614.5]);
+  for (let h = 400; h <= 2400; h += 1) {
+    const count = h <= 900 ? 2 : h <= 1600 ? 3 : h <= 2000 ? 4 : 5;
+    const ys = hingePositions(h, count, 100, true);
+    assert.ok(Math.abs(ys[0] - 100) <= 8 && Math.abs(ys[0] - (h - ys[count - 1])) < 0.11, String(h));
+    assert.ok(ys.every((y) => Math.abs(((y - ys[0]) / 32) % 1) < 1e-6), String(h));
+  }
+  const p = drillPlan({ id: "g", type: "base", width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, handleType: "none", hingeGrid: true }, DS, []);
+  const row = p.parts.find((x) => x.key === "sideL").holes.filter((h) => h.x === 37).map((h) => h.y).sort((a, b) => a - b);
+  assert.equal(row.length, 18);
+  assert.ok(row.every((y, i) => i === 0 || y - row[i - 1] === 32), "one unbroken row, no hole twice");
+  const other = p.parts.find((x) => x.key === "sideR").holes.filter((h) => h.x === 37).map((h) => h.y);
+  assert.deepEqual(other, row, "shelf pins level on both sides");
+});
