@@ -18,10 +18,78 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags are needed for the version check
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Unit tests
         run: node --test tests/*.test.js
       - name: Syntax check
-        run: node --check src/lib.js && node --check src/i18n.js && node --check src/xlsx.js && node --check src/view3d.js && node --check src/layout.js && node --check src/app.js
+        run: node --check src/version.js && node --check src/lib.js && node --check src/i18n.js && node --check src/xlsx.js && node --check src/view3d.js && node --check src/layout.js && node --check src/app.js
+      - name: Version is new
+        if: github.event_name == 'pull_request'
+        run: |
+          V="$(node -p 'require("./src/version.js").VERSION')"
+          if git rev-parse -q --verify "refs/tags/v$V" >/dev/null; then
+            echo "::error::v$V is already released. Add a new CHANGELOG.md entry and set the same version in src/version.js."
+            exit 1
+          fi
+          echo "v$V is new"
+
+  # main only: waits until Cloudflare Pages serves this version, then tags it and writes the release notes
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the tag
+        id: tag
+        run: |
+          V="$(node -p 'require("./src/version.js").VERSION')"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if OLD="$(git rev-parse -q --verify "refs/tags/v$V^{commit}")"; then
+            if [ "$OLD" != "$GITHUB_SHA" ]; then
+              echo "::error::v$V already belongs to ${OLD:0:7}. Add a new CHANGELOG.md entry and set the same version in src/version.js."
+              exit 1
+            fi
+            echo "v$V is already released from this commit"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Wait for the live site
+        if: steps.tag.outputs.done != 'true'
+        env:
+          V: ${{ steps.tag.outputs.version }}
+          URL: https://cutlist-44l.pages.dev/src/version.js
+          TRIES: 40
+          PAUSE: 15
+        run: |
+          for i in $(seq "$TRIES"); do
+            LIVE="$(curl -fsS --max-time 20 "$URL" | sed -n 's/.*VERSION = "\([0-9.]*\)".*/\1/p' || true)"
+            echo "try $i: live ${LIVE:-unknown}, expected $V"
+            # a newer live version is fine too: another merge followed quickly
+            if [ -n "$LIVE" ] && [ "$(printf '%s\n' "$V" "$LIVE" | sort -V | tail -1)" = "$LIVE" ]; then exit 0; fi
+            sleep "$PAUSE"
+          done
+          echo "::error::v$V is not live. Check the Cloudflare Pages deployment, then run this workflow again."
+          exit 1
+      - name: Tag and release
+        if: steps.tag.outputs.done != 'true'
+        env:
+          V: ${{ steps.tag.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -e 'const v = require("./src/version.js"); process.stdout.write(v.parseChangelog(require("fs").readFileSync("CHANGELOG.md", "utf8"))[0].body + "\n")' > "$RUNNER_TEMP/notes.md"
+          gh release create "v$V" --target "$GITHUB_SHA" --title "v$V" --notes-file "$RUNNER_TEMP/notes.md"
