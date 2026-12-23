@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-23
+
+### Added
+- Hinge position per cabinet: on the 32 mm row, shared with the shelf pins (new cabinets), or exact distance from the door ends (saved cabinets keep this).
+
+### Fixed
+- Drilling plan and DXF: shelf pin holes no longer run into hinge plate holes. Every cabinet with doors and shelves was affected, so export older DXF files again.
+
 ## 2026-12-22 (6)
 
 ### Fixed

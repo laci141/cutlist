@@ -797,8 +797,22 @@
     return best || [];
   }
 
-  /** Hinge centre positions from the top of a door: offset from both ends, extra hinges evenly between. */
-  function hingePositions(doorHeight, count, offset) {
+  /** Least centre distance of a shelf pin and a hinge plate hole (Ø5 both): 5 mm of board stays between them. */
+  const PIN_PLATE_MIN = 10;
+
+  /**
+   * Hinge centre positions from the top of a door: offset from both ends, extra hinges evenly between.
+   * grid: hinges a multiple of 32 mm apart (System 32). The offset becomes the nearest
+   * one that is equal at both ends (at most 8 mm away), so the door stays reversible.
+   */
+  function hingePositions(doorHeight, count, offset, grid = false) {
+    if (grid && count > 1) {
+      const span = 32 * Math.round((doorHeight - 2 * (Number(offset) || 100)) / 32);
+      if (span >= 64 * (count - 1)) {
+        const first = (doorHeight - span) / 2;
+        return Array.from({ length: count }, (_, i) => Math.round((first + 32 * Math.round((span * i) / (count - 1) / 32)) * 10) / 10);
+      }
+    }
     const off = Math.min(Number(offset) || 100, doorHeight / 2 - 20);
     if (count <= 1) return [off];
     const out = [];
@@ -886,21 +900,30 @@
     // mirror: seen from inside, the front edge of the right side is on the right (x stays measured from it)
     const sideR = { key: "sideR", name: "Right side", w: D, h: H, holes: [], mirror: true };
 
-    // shelf pins: full System 32 rows, 37 mm from front and back, Ø5 × 13
-    if ((Number(cab.shelves) || 0) > 0) {
-      for (let y = tbBottom + 64; y <= H - tbTop - 64; y += 32) {
-        for (const side of [sideL, sideR]) {
-          side.holes.push({ kind: "pin", x: 37, y, d: 5, depth: 13 });
-          side.holes.push({ kind: "pin", x: D - 37, y, d: 5, depth: 13 });
-        }
-      }
-    }
-
     // doors: Blum CLIP top cup Ø35 × 13 at boring distance from the hinge edge, plate 37/32 on the side
     const doorH = H - gap;
     const doorW = cab.type === "cornerBlind" ? W - (Number(cab.blind) || D + 40) - gap : cab.type === "cornerL" ? W - D - gap : doors ? (W - gap * doors) / doors : 0;
     const hingeCount = doorH <= 900 ? 2 : doorH <= 1600 ? 3 : doorH <= 2000 ? 4 : 5;
-    const hy = hingePositions(doorH, hingeCount, d.hingeOffset);
+    const hy = hingePositions(doorH, hingeCount, d.hingeOffset, Boolean(cab.hingeGrid));
+    const plateYs = doors > 0 ? hy.flatMap((y) => [y + gap / 2 - 16, y + gap / 2 + 16]) : [];
+
+    // shelf pins: System 32 rows, 37 mm from front and back, Ø5 × 13
+    if ((Number(cab.shelves) || 0) > 0) {
+      const from = tbBottom + 64;
+      // hinges on the grid: the pins share the row of the mounting plates
+      const start = cab.hingeGrid && plateYs.length ? from + ((((plateYs[0] - from) % 32) + 32) % 32) : from;
+      for (let y = start; y <= H - tbTop - 64 + 0.01; y += 32) {
+        const near = Math.min(Infinity, ...plateYs.map((q) => Math.abs(q - y)));
+        // too close to a plate hole: no shelf can sit at this height, so leave out all its pins on both sides
+        if (near > 0.05 && near < PIN_PLATE_MIN) continue;
+        for (const side of [sideL, sideR]) {
+          // shared hole: the plate brings it, do not drill it twice
+          const plated = near <= 0.05 && (side === sideL || doors > 1);
+          if (!plated) side.holes.push({ kind: "pin", x: 37, y, d: 5, depth: 13 });
+          side.holes.push({ kind: "pin", x: D - 37, y, d: 5, depth: 13 });
+        }
+      }
+    }
     for (let i = 0; i < doors; i++) {
       const left = doors === 1 || i % 2 === 0; // hinge on the left for odd doors
       const door = { key: "door", copy: i + 1, name: "Door", w: doorW, h: doorH, holes: [] };

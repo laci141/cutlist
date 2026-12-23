@@ -137,7 +137,7 @@
       { type: "wall", width: 800, doors: 2, size: 80 },
       { type: "wall", size: 60 },
       { type: "tall", size: 60 },
-    ].map(({ size, ...c }) => ({ id: uid(), ...D[c.type], ...c, name: `${t("cab.short." + c.type)} ${size}` }));
+    ].map(({ size, ...c }) => ({ id: uid(), ...D[c.type], hingeGrid: true, ...c, name: `${t("cab.short." + c.type)} ${size}` }));
     s.parts = [
       { id: uid(), name: t("pn.plinth"), length: 2400, width: 150, qty: 1, material: "carcass", grain: true, edges: { L1: true, L2: false, W1: false, W2: false } },
       { id: uid(), name: t("pn.endPanel"), length: 870, width: 600, qty: 1, material: "front", grain: true, edges: { L1: true, L2: true, W1: true, W2: false } },
@@ -726,6 +726,7 @@
       ...fitOfForm(form, f, type),
       drawerGrain: f.get("drawerGrain") === "v" ? "v" : "h",
       drawerFlow: f.get("drawerFlow") === "on",
+      hingeGrid: f.get("hingeGrid") === "grid",
       drawerHandleOrient: ["v", "h"].includes(f.get("drawerHandleOrient")) ? String(f.get("drawerHandleOrient")) : "",
       drawerHandleTop: String(f.get("drawerHandleTop") || "").trim() === "" ? "" : Math.max(0, num(f.get("drawerHandleTop"))),
       drawerHandleAlign: ["left", "right"].includes(f.get("drawerHandleAlign")) ? String(f.get("drawerHandleAlign")) : "center",
@@ -873,7 +874,7 @@
     const isNew = !cab;
     const type = (cab && cab.type) || newType || "base";
     const d = state.cabDefaults || defaultCabRoles();
-    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], ...fitForType(type), ...(isNew ? { drawerGrain: "v" } : {}), materials: { ...d.materials }, edges: { ...d.edges }, worktop: d.worktop, ...(cab || {}) };
+    const c = { id: uid(), name: "", type, ...Cutlist.CABINET_DEFAULTS[type], ...fitForType(type), ...(isNew ? { drawerGrain: "v", hingeGrid: true } : {}), materials: { ...d.materials }, edges: { ...d.edges }, worktop: d.worktop, ...(cab || {}) };
     const opt = (value, current, label) => `<option value="${value}" ${String(value) === String(current) ? "selected" : ""}>${esc(label)}</option>`;
     const { form } = openModal({
       title: t(isNew ? "cab.addTitle" : "cab.editTitle"),
@@ -895,6 +896,7 @@
           <label class="field" data-carcass>${t("f.shelves")}<input name="shelves" type="number" min="0" step="1" value="${c.shelves}"></label>
           <label class="field" data-carcass>${t("f.doors")}<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
           <label class="field" data-carcass>${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
+          <label class="field" data-hinges>${t("f.hingeGrid")}<select name="hingeGrid">${opt("grid", c.hingeGrid ? "grid" : "exact", t("f.hingeGrid.grid"))}${opt("exact", c.hingeGrid ? "grid" : "exact", t("f.hingeGrid.exact"))}</select></label>
           <label class="field" data-drawer>${t("f.drawerGrain")}<select name="drawerGrain">${opt("v", c.drawerGrain || "h", t("f.drawerGrain.v"))}${opt("h", c.drawerGrain || "h", t("f.drawerGrain.h"))}</select></label>
           <label class="field check" data-flow><span><input type="checkbox" name="drawerFlow" ${c.drawerFlow ? "checked" : ""}> ${t("f.drawerFlow")}</span><small class="muted">${t("f.drawerFlowHint")}</small></label>
           <label class="field" data-drawer>${t("dr.system")}<select name="drawerSystem">${opt("none", c.drawerSystem, t("dr.none"))}${["tandembox", "legrabox", "movento"].map((k) => opt(k, c.drawerSystem, Cutlist.DRAWER_SYSTEMS[k].label)).join("")}</select></label>
@@ -973,6 +975,7 @@
         $("#cabSag", form).hidden = !msg;
         $("#cabSag", form).textContent = msg;
       }
+      form.querySelector("[data-hinges]").hidden = !(tmp.doors > 0) || table || bed;
       form.querySelector("[data-flow]").hidden = !(tmp.drawers > 1 && tmp.drawerGrain === "v" && !table && !bed);
       // drawer system fields: only with drawers; height codes depend on the system
       const sysKey = tmp.drawers > 0 ? tmp.drawerSystem : "none";
@@ -2856,7 +2859,7 @@
           ${furnPicker(plans.map((x) => ({ id: x.cab.id, name: x.name, thumb: miniThumb(x.cab) })))}
         </div>
         <form class="grid cols-4" id="drillForm" style="margin-top:14px">
-          <label class="field">${t("dr.hingeOffset")}<select name="hingePreset"><option value="100" ${hingePreset === "100" ? "selected" : ""}>100 mm</option><option value="80" ${hingePreset === "80" ? "selected" : ""}>80 mm</option><option value="custom" ${hingePreset === "custom" ? "selected" : ""}>${t("dr.custom")}</option></select></label>
+          <label class="field">${t("dr.hingeOffset")}<select name="hingePreset"><option value="100" ${hingePreset === "100" ? "selected" : ""}>100 mm</option><option value="80" ${hingePreset === "80" ? "selected" : ""}>80 mm</option><option value="custom" ${hingePreset === "custom" ? "selected" : ""}>${t("dr.custom")}</option></select>${shown.some((x) => x.cab.hingeGrid && num(x.cab.doors) > 0) ? `<small class="muted">${t("dr.hingeGridHint")}</small>` : ""}</label>
           <label class="field" ${hingePreset === "custom" ? "" : "hidden"}>${t("dr.hingeOffsetMm")}<input name="hingeOffset" inputmode="decimal" value="${num(s.hingeOffset, 100)}"></label>
           <label class="field">${t("dr.boring")}<input name="hingeBoring" inputmode="decimal" value="${num(s.hingeBoring, 5)}"></label>
           <label class="field">${t("dr.runnerHeight")} ⚠<input name="runnerHoleHeight" inputmode="decimal" value="${num(s.runnerHoleHeight, 33)}"></label>
