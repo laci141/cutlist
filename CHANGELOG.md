@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23 (4)
+
+### Added
+- Version number under the menu (year.month.day.number); click it to read what changed in each version.
+- Printed cutting and drilling plans show the date and the app version that made them.
+- Every version gets a git tag and a GitHub Release by itself, after the live site serves it.
+
 ## 2026-12-23 (3)
 
 ### Added

@@ -66,7 +66,16 @@ node --test tests/*.test.js
 Cloudflare Pages is connected to this GitHub repository (Git integration),
 like the other projects: every push to `main` is deployed automatically.
 No build step: framework preset *None*, build command empty, output directory
-empty (repository root). GitHub Actions only runs the tests.
+empty (repository root).
+
+## Versions
+
+CalVer `YYYY.MM.DD.N`. Every change adds a heading on top of `CHANGELOG.md`
+(`## 2026-12-23`, the second one that day `## 2026-12-23 (2)`) and sets the
+same version in `src/version.js` (`2026.12.23.1`, `2026.12.23.2`); a test fails
+when they differ, and a pull request fails when the version is already released.
+On `main`, GitHub Actions waits until the live site serves the version, then
+creates the tag and the GitHub Release with that changelog entry as its notes.
 
 ## Third-party
 

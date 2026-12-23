@@ -367,6 +367,20 @@
     return { form, close, backdrop };
   }
 
+  /** Version history from CHANGELOG.md, which is published with the site. */
+  async function whatsNewDialog() {
+    const { backdrop } = openModal({ title: t("ver.title"), body: `<p class="hint">${esc(t("ver.running", { v: AppVersion.VERSION }))}</p><div class="ver-list" tabindex="0"><p class="muted">${esc(t("ver.loading"))}</p></div>` });
+    const box = $(".ver-list", backdrop);
+    try {
+      const res = await fetch("CHANGELOG.md", { cache: "no-cache" });
+      const list = res.ok ? AppVersion.parseChangelog(await res.text()) : [];
+      if (!list.length) throw new Error("no changelog");
+      box.innerHTML = list.map((e) => `<h3>v${esc(e.version)}</h3>${e.groups.map((g) => `<h4>${esc(g.name)}</h4><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`).join("")}`).join("");
+    } catch {
+      box.innerHTML = `<p class="warn-box">${esc(t("ver.failed"))}</p>`;
+    }
+  }
+
   function toast(msg) {
     const t = $("#toast");
     t.textContent = msg;
@@ -1646,7 +1660,7 @@
     const pickOwners = allOwnerIds().map((id) => { const c = state.cabinets.find((x) => x.id === id); return c ? { id, name: c.name, thumb: miniThumb(c) } : { id: "own", name: t("parts.yours") }; });
 
     el.innerHTML = `
-      <div class="print-only"><h1>${esc(t("plan.printTitle", { name: state.name }))}</h1><p>${t("plan.printMeta", { kerf: state.settings.kerf, trim: state.settings.trim, date: new Date().toLocaleDateString(I18n.locale()) })}</p></div>
+      <div class="print-only"><h1>${esc(t("plan.printTitle", { name: state.name }))}</h1><p>${t("plan.printMeta", { kerf: state.settings.kerf, trim: state.settings.trim, date: new Date().toLocaleDateString(I18n.locale()) })} · cutlist v${AppVersion.VERSION}</p></div>
       ${splitParts.length ? `<div class="warn-box" style="color:var(--text);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.10)">${t("plan.split", { list: splitParts.map((x) => `${esc(x.name)} → ${x.pieces}`).join(", ") })}</div>` : ""}
       ${unplaced.length ? `<div class="warn-box">${t("plan.unplaced", { n: unplaced.length, names: unplaced.map((u) => esc(u.name)).join(", ") })}</div>` : ""}
       <div class="stats">
@@ -2894,6 +2908,7 @@
         ${anyRunner ? `<p class="warn-box">${t("dr.runnerWarn")}</p>` : ""}
       </div>
       <div class="print-only"><h1>${esc(state.name)}: ${esc(t("nav.drill"))}</h1>
+        <p>${new Date().toLocaleDateString(I18n.locale())} · cutlist v${AppVersion.VERSION}</p>
         <p class="legend-row">${Object.keys(DRILL_COLORS).map((k) => `<span>${printIcon(k)} ${esc(t("dr.h." + k))}</span>`).join("")}</p></div>
       ${shown.map((x) => `
         <div class="glass-panel drill-cab">
@@ -2994,6 +3009,7 @@
 
   function render() {
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
+    $("#appVersion").textContent = `v${AppVersion.VERSION}`;
     document.body.dataset.page = view; // not data-view: that one marks navigation buttons
     const inTabs = Boolean(document.querySelector(`.tab-btn[data-view="${view}"]`));
     document.querySelectorAll(".nav-btn, .tab-btn").forEach((b) => {
@@ -3029,6 +3045,7 @@
     else if (a === "add-cabinet") cabinetDialog(null, furnFilter ? Cutlist.CATEGORIES[furnFilter][0] : "base");
     else if (a === "export") exportDialog();
     else if (a === "help") helpDialog();
+    else if (a === "whatsnew") whatsNewDialog();
     else if (a === "demo") {
       const load = () => { state = demoState(); commit(); toast(t("demo.loaded")); };
       if (state.parts.length || state.cabinets.length) {
