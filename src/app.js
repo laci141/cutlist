@@ -2338,9 +2338,13 @@
 
   const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
   function toggleFullscreen(el) {
+    // iPhone: no full screen for page elements, so the panel covers the page instead
+    if (!el.requestFullscreen && !el.webkitRequestFullscreen) { el.classList.toggle("cover"); return; }
     if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
   }
+
+  let v3More = false; // phones: the panel with the less used 3D buttons is open
 
   function renderView3d() {
     const el = $("#view-view3d");
@@ -2354,18 +2358,24 @@
     const key = JSON.stringify(model) + I18n.lang();
     if (viewer && key === viewerKey && $("#viewer3d", el)) return;
     disposeViewer();
-    const b = (act, label, icon = "") => `<button type="button" class="vbtn" data-v3="${act}">${icon}${esc(label)}</button>`;
+    const b = (act, label, icon = "") => `<button type="button" class="vbtn${icon ? " main" : ""}" data-v3="${act}">${icon ? `<svg aria-hidden="true"><use href="#i-${icon}"/></svg>` : ""}<span>${esc(label)}</span></button>`;
+    const label = (act, key2) => { const s = el.querySelector(`[data-v3="${act}"] span`); if (s) s.textContent = t(key2); };
     el.innerHTML = `
-      <div class="glass-panel viewer-wrap" id="viewerWrap">
+      <div class="glass-panel viewer-wrap${v3More ? " more" : ""}" id="viewerWrap">
         <div class="viewer" id="viewer3d"></div>
+        <div class="viewer-tools">
         <div class="viewer-bar">
-          ${b("open", t("v3.open"))}${b("explode", t("v3.explode"))}${b("xray", t("v3.xray"))}${b("labels", t("v3.labels"))}${b("auto", t("v3.auto"))}${b("walls", t("v3.walls"))}
-          <span class="vsep"></span>
-          ${b("iso", t("v3.iso"))}${b("front", t("v3.front"))}${b("side", t("v3.side"))}${b("top", t("v3.top"))}
-          <span class="vsep"></span>
-          ${b("shot", t("v3.shot"))}${b("full", t("v3.full"))}
+          ${b("open", t("v3.open"), "door")}${b("explode", t("v3.explode"), "explode")}
+          <div class="viewer-more" id="viewerMore">
+            ${b("xray", t("v3.xray"))}${b("labels", t("v3.labels"))}${b("auto", t("v3.auto"))}${b("walls", t("v3.walls"))}
+            <span class="vsep"></span>
+            ${b("iso", t("v3.iso"))}${b("front", t("v3.front"))}${b("side", t("v3.side"))}${b("top", t("v3.top"))}
+            <span class="vsep"></span>
+            ${b("shot", t("v3.shot"))}
+          </div>
+          ${b("full", t("v3.full"), "full")}
+          <button type="button" class="vbtn main vmore${v3More ? " on" : ""}" data-v3more aria-controls="viewerMore" aria-expanded="${v3More}"><svg aria-hidden="true"><use href="#i-more"/></svg><span>${t("v3.more")}</span></button>
         </div>
-        <div class="viewer-info glass-panel" id="viewerInfo" hidden></div>
         <details class="viewer-pick glass-panel" ${state.pick3dOpen ? "open" : ""}><summary>${t("sel.show3d")} (${state.cabinets.length - (state.hide3d || []).filter((id) => state.cabinets.some((c) => c.id === id)).length}/${state.cabinets.length})</summary>
           ${Object.keys(Cutlist.CATEGORIES).filter((k) => state.cabinets.some((c) => Cutlist.categoryOf(c.type) === k)).map((k) => {
             const list = state.cabinets.filter((c) => Cutlist.categoryOf(c.type) === k);
@@ -2373,6 +2383,8 @@
             return `<label class="cat"><input type="checkbox" data-h3cat="${k}" ${allOn ? "checked" : ""}> ${t("cat." + k)}</label>${list.map((c) => `<label class="item"><input type="checkbox" data-h3="${esc(c.id)}" ${(state.hide3d || []).includes(c.id) ? "" : "checked"}> ${esc(c.name)}</label>`).join("")}`;
           }).join("")}
         </details>
+        </div>
+        <div class="viewer-info glass-panel" id="viewerInfo" hidden></div>
         <div class="viewer-hint">${t("v3.hint")}</div>
         <div class="viewer-loading" id="viewerLoading">${t("v3.loading")}</div>
       </div>`;
@@ -2386,6 +2398,15 @@
       state.hide3d = [...hide];
       commit();
     });
+    const setMore = (on) => {
+      v3More = on;
+      wrap.classList.toggle("more", on);
+      const mb = el.querySelector("[data-v3more]");
+      mb.classList.toggle("on", on);
+      mb.setAttribute("aria-expanded", String(on));
+    };
+    el.querySelector("[data-v3more]").addEventListener("click", () => setMore(!v3More));
+    $("#viewer3d", el).addEventListener("pointerdown", () => { if (v3More) setMore(false); });
     const info = $("#viewerInfo", el);
     const start = async () => {
       try {
@@ -2399,6 +2420,8 @@
               <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" type="button" data-v3edit>${t("v3.edit")}</button><button class="icon-btn" type="button" data-v3close aria-label="${esc(t("btn.close"))}"><svg><use href="#i-close"/></svg></button></div>`;
             info.querySelector("[data-v3close]").onclick = () => { info.hidden = true; viewer && viewer.clearPick(); };
             info.querySelector("[data-v3edit]").onclick = async () => {
+              wrap.classList.remove("cover");
+              onFs();
               if (fsElement()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
               const real = state.cabinets.find((x) => x.id === cab.id);
               if (real) cabinetDialog(real);
@@ -2416,10 +2439,10 @@
       const btn = e.target.closest("[data-v3]");
       if (!btn) return;
       const a = btn.dataset.v3;
-      if (a === "full") { toggleFullscreen(wrap); return; }
+      if (a === "full") { toggleFullscreen(wrap); onFs(); return; }
       if (!viewer) return;
-      if (a === "open") { const on = viewer.toggleOpen(); btn.classList.toggle("on", on); btn.textContent = t(on ? "v3.close" : "v3.open"); el.querySelector('[data-v3="explode"]').classList.remove("on"); }
-      else if (a === "explode") { const on = viewer.toggleExplode(); btn.classList.toggle("on", on); if (on) { const ob = el.querySelector('[data-v3="open"]'); ob.classList.remove("on"); ob.textContent = t("v3.open"); } }
+      if (a === "open") { const on = viewer.toggleOpen(); btn.classList.toggle("on", on); label("open", on ? "v3.close" : "v3.open"); el.querySelector('[data-v3="explode"]').classList.remove("on"); }
+      else if (a === "explode") { const on = viewer.toggleExplode(); btn.classList.toggle("on", on); if (on) { const ob = el.querySelector('[data-v3="open"]'); ob.classList.remove("on"); label("open", "v3.open"); } }
       else if (a === "xray") btn.classList.toggle("on", viewer.toggleXray());
       else if (a === "labels") btn.classList.toggle("on", !viewer.toggleLabels());
       else if (a === "auto") btn.classList.toggle("on", viewer.toggleAuto());
@@ -2434,7 +2457,7 @@
         toast(t("exp.downloaded", { name: link.download }));
       } else viewer.view(a);
     });
-    const onFs = () => { const b2 = el.querySelector('[data-v3="full"]'); if (b2) b2.textContent = t(fsElement() ? "v3.exitFull" : "v3.full"); };
+    const onFs = () => label("full", fsElement() || wrap.classList.contains("cover") ? "v3.exitFull" : "v3.full");
     document.onfullscreenchange = onFs;
     document.onwebkitfullscreenchange = onFs;
   }
