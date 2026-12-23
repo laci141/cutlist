@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-23 (2)
+
+### Changed
+- 3D view on phones: four large buttons at the bottom, all others and the furniture list in a "More" panel, so nothing covers the furniture. The camera steps back on narrow screens.
+- Drilling plan: the print button says "Print (A4)".
+
+### Fixed
+- 3D view: the furniture list no longer lies over the buttons.
+- 3D view: the floor grid is part of the floor pattern; it could show as dark bands before.
+- Phones: the page no longer jumps when "Saved" appears, and the empty message bubble no longer peeks in at the bottom.
+- 3D view: "Full screen" also works on an iPhone (the view covers the page).
+
 ## 2026-12-23
 
 ### Added

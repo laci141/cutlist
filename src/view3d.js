@@ -15,6 +15,22 @@ const TILE_W = 700; // mm across the grain covered by one texture tile
 const TILE_L = 1800; // mm along the grain
 
 /** Wood look, grain along v. Tiles without a seam: every line is periodic along the grain and wraps across. */
+function floorTexture(base, line) {
+  const S = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d");
+  g.fillStyle = base;
+  g.fillRect(0, 0, S, S);
+  g.fillStyle = line;
+  g.fillRect(0, 0, S, 3);
+  g.fillRect(0, 0, 3, S);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 function woodTexture(base) {
   const W = 1024;
   const H = 2048;
@@ -133,15 +149,14 @@ export function createViewer(container, kitchen, opts = {}) {
   scene.add(rim);
 
   // floor + subtle grid
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color: "#0d1120", roughness: 1, envMapIntensity: 0.25 }));
+  // the 0.5 m grid is part of the floor pattern: separate lines were drawn as dark bands by some graphics drivers
+  const floorMap = floorTexture("#0d1120", "#151d31");
+  floorMap.repeat.set(48, 48);
+  floorMap.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ map: floorMap, roughness: 1, envMapIntensity: 0.25 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
-  const grid = new THREE.GridHelper(24, 48, "#26304a", "#182035");
-  grid.material.transparent = true;
-  grid.material.opacity = 0.5;
-  grid.position.y = 0.001;
-  scene.add(grid);
 
   const root = new THREE.Group();
   scene.add(root);
@@ -624,8 +639,14 @@ export function createViewer(container, kitchen, opts = {}) {
     top: () => [center.x, center.y + size * 1.6 + 1, center.z + 0.01],
   };
   let camAnim = null;
+  /** Camera place of a preset; a narrow (portrait) picture steps back so the furniture is not cut off. */
+  function place(name) {
+    const narrow = camera.aspect < 1.2;
+    const back = narrow ? Math.min(2.2, 1.2 / camera.aspect) * (exploded ? 1.25 : 1) : 1;
+    return new THREE.Vector3(...presets[name]()).sub(center).multiplyScalar(back).add(center);
+  }
   function view(name) {
-    const to = new THREE.Vector3(...presets[name]());
+    const to = place(name);
     camAnim = { from: camera.position.clone(), to, t: 0 };
     controls.target.copy(center);
   }
@@ -652,6 +673,7 @@ export function createViewer(container, kitchen, opts = {}) {
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   resize();
+  camera.position.copy(place("iso"));
 
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
   function frame(now) {
@@ -736,7 +758,7 @@ export function createViewer(container, kitchen, opts = {}) {
   }
 
   return {
-    toggleExplode() { exploded = !exploded; if (exploded) open = false; return exploded; },
+    toggleExplode() { exploded = !exploded; if (exploded) open = false; if (camera.aspect < 1.2) view("iso"); return exploded; },
     clearPick() { highlight(null); },
     toggleOpen() { open = !open; return open; },
     setOpen(v) { open = Boolean(v); },
