@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-23 (3)
+
+### Added
+- Phones: tab bar at the bottom (Furniture, Cutting, 3D, Drilling, Menu) instead of the menu button in the header.
+- 3D view: double tap or double click a cabinet to move closer, again to go back to the whole picture.
+
+### Changed
+- 3D view on phones: one-row header, so the picture is larger. Language, export and "Add part" are on the other pages.
+
+### Fixed
+- Materials page no longer runs out of the picture on very narrow phones.
+
 ## 2026-12-23 (2)
 
 ### Changed

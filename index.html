@@ -102,6 +102,14 @@
     </main>
   </div>
 
+  <nav class="tabbar glass-panel" id="tabbar" aria-label="Quick navigation" data-i18n-aria="tab.aria">
+    <button class="tab-btn" type="button" data-view="kitchen"><svg aria-hidden="true"><use href="#i-kitchen"/></svg><span data-i18n="tab.kitchen">Furniture</span></button>
+    <button class="tab-btn" type="button" data-view="plan"><svg aria-hidden="true"><use href="#i-plan"/></svg><span data-i18n="tab.plan">Cutting</span></button>
+    <button class="tab-btn" type="button" data-view="view3d"><svg aria-hidden="true"><use href="#i-cube"/></svg><span data-i18n="tab.view3d">3D</span></button>
+    <button class="tab-btn" type="button" data-view="drill"><svg aria-hidden="true"><use href="#i-drill"/></svg><span data-i18n="tab.drill">Drilling</span></button>
+    <button class="tab-btn" type="button" id="tabMenu" aria-controls="sidebar" aria-expanded="false"><svg aria-hidden="true"><use href="#i-menu"/></svg><span data-i18n="tab.menu">Menu</span></button>
+  </nav>
+
   <div class="toast glass-panel" id="toast" role="status" aria-live="polite"></div>
 
   <script src="src/i18n.js"></script>
