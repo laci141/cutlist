@@ -645,11 +645,25 @@ export function createViewer(container, kitchen, opts = {}) {
     const back = narrow ? Math.min(2.2, 1.2 / camera.aspect) * (exploded ? 1.25 : 1) : 1;
     return new THREE.Vector3(...presets[name]()).sub(center).multiplyScalar(back).add(center);
   }
+  let focused = null; // the cabinet the camera is close to
+  function fly(to, target) { camAnim = { from: camera.position.clone(), to, aim: controls.target.clone(), target: target.clone(), t: 0 }; }
   function view(name) {
-    const to = place(name);
-    camAnim = { from: camera.position.clone(), to, t: 0 };
-    controls.target.copy(center);
+    focused = null;
+    fly(place(name), center);
   }
+  /** Moves close to one cabinet from the present direction, so that all of it fits in the picture. */
+  function focus(group) {
+    const bb = new THREE.Box3().setFromObject(group);
+    const mid = bb.getCenter(new THREE.Vector3());
+    const r = bb.getSize(new THREE.Vector3()).length() / 2;
+    const v = THREE.MathUtils.degToRad(camera.fov) / 2;
+    const h = Math.atan(Math.tan(v) * camera.aspect);
+    const dist = THREE.MathUtils.clamp((r / Math.sin(Math.min(v, h))) * 1.15, controls.minDistance, controls.maxDistance);
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    focused = group;
+    fly(mid.clone().addScaledVector(dir, dist), mid);
+  }
+  controls.addEventListener("start", () => { camAnim = null; }); // the hand wins over a running camera move
   camera.position.set(...presets.iso());
   controls.target.copy(center);
 
@@ -700,6 +714,7 @@ export function createViewer(container, kitchen, opts = {}) {
     if (camAnim) {
       camAnim.t = Math.min(1, camAnim.t + dt / 0.8);
       camera.position.lerpVectors(camAnim.from, camAnim.to, ease(camAnim.t));
+      controls.target.lerpVectors(camAnim.aim, camAnim.target, ease(camAnim.t));
       if (camAnim.t >= 1) camAnim = null;
     }
     controls.autoRotate = auto;
@@ -714,6 +729,7 @@ export function createViewer(container, kitchen, opts = {}) {
   const ray = new THREE.Raycaster();
   const ptr = new THREE.Vector2();
   let downAt = null;
+  let lastTap = null; // { t, x, y } of the previous short tap
   function hoverAt(e) {
     let next = null;
     if (explodeLabels.visible) {
@@ -729,13 +745,24 @@ export function createViewer(container, kitchen, opts = {}) {
   renderer.domElement.addEventListener("pointerleave", () => { hoverMesh = null; });
   renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; hoverAt(e); });
   renderer.domElement.addEventListener("pointerup", (e) => {
-    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+    // a finger is less steady than a mouse
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > (e.pointerType === "touch" ? 10 : 5)) { lastTap = null; return; }
     const r = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(root.children, true)[0];
     let o = hit && hit.object;
     while (o && !o.userData.cabinet) o = o.parent;
+    const now = e.timeStamp; // time of the tap itself, a slow phone may handle it later
+    const double = lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+    lastTap = double ? null : { t: now, x: e.clientX, y: e.clientY };
+    if (double) {
+      // double tap: close to the cabinet; again, or beside the furniture: back to the whole picture
+      if (o && o !== focused) focus(o); else view("iso");
+      highlight(null);
+      if (opts.onPick) opts.onPick(null);
+      return;
+    }
     highlight(o || null);
     if (opts.onPick) opts.onPick(o ? o.userData.cabinet : null);
   });

@@ -293,7 +293,7 @@
 
   function setDrawer(open) {
     app.classList.toggle("drawer-open", open);
-    $("#menuBtn").setAttribute("aria-expanded", String(open));
+    for (const id of ["#menuBtn", "#tabMenu"]) $(id).setAttribute("aria-expanded", String(open));
   }
 
   function isMobile() {
@@ -306,6 +306,7 @@
     if (location.hash !== "#" + next) history.replaceState(null, "", "#" + next);
     setDrawer(false);
     render();
+    if (isMobile()) window.scrollTo(0, 0);
   }
 
   // ------------------------------------------------------------------ modal
@@ -2372,6 +2373,7 @@
             ${b("iso", t("v3.iso"))}${b("front", t("v3.front"))}${b("side", t("v3.side"))}${b("top", t("v3.top"))}
             <span class="vsep"></span>
             ${b("shot", t("v3.shot"))}
+            <small class="viewer-tip">${t("v3.tip")}</small>
           </div>
           ${b("full", t("v3.full"), "full")}
           <button type="button" class="vbtn main vmore${v3More ? " on" : ""}" data-v3more aria-controls="viewerMore" aria-expanded="${v3More}"><svg aria-hidden="true"><use href="#i-more"/></svg><span>${t("v3.more")}</span></button>
@@ -2992,8 +2994,11 @@
 
   function render() {
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
-    document.querySelectorAll(".nav-btn").forEach((b) => {
-      if (b.dataset.view === view) b.setAttribute("aria-current", "page");
+    document.body.dataset.page = view; // not data-view: that one marks navigation buttons
+    const inTabs = Boolean(document.querySelector(`.tab-btn[data-view="${view}"]`));
+    document.querySelectorAll(".nav-btn, .tab-btn").forEach((b) => {
+      // a page without its own tab lights up "Menu"
+      if (b.dataset.view === view || (b.id === "tabMenu" && !inTabs)) b.setAttribute("aria-current", b.dataset.view ? "page" : "true");
       else b.removeAttribute("aria-current");
     });
     $("#viewTitle").textContent = viewTitle(view);
@@ -3033,7 +3038,7 @@
   });
 
   $("#collapseBtn").addEventListener("click", () => setCollapsed(!app.classList.contains("collapsed")));
-  $("#menuBtn").addEventListener("click", () => setDrawer(!app.classList.contains("drawer-open")));
+  for (const id of ["#menuBtn", "#tabMenu"]) $(id).addEventListener("click", () => setDrawer(!app.classList.contains("drawer-open")));
   $("#scrim").addEventListener("click", () => setDrawer(false));
   window.addEventListener("hashchange", () => go(location.hash.slice(1)));
 
