@@ -506,6 +506,22 @@ tr.group-row td { color: var(--accent); font-weight: 600; background: rgba(56, 1
   .sidebar-foot { padding-top: 6px; }
 }
 
+/* narrow phones: each part is a card, so material and edges show without sideways scrolling */
+@media screen and (max-width: 600px) {
+  .parts-table, .parts-table tbody { display: block; }
+  .parts-table thead { display: none; }
+  .parts-table tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .parts-table td { grid-column: span 2; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .parts-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .parts-table td.num { text-align: left; }
+  .parts-table td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .parts-table tr[data-id] td:first-child { grid-column: 1 / 6; grid-row: 1; }
+  .parts-table tr[data-id] td:last-child { grid-column: 6; grid-row: 1; justify-self: end; }
+  .parts-table td[data-label]:has(select), .parts-table tr:not([data-id]) td:nth-child(5) { grid-column: 1 / -1; }
+  .parts-table td input:not([type="checkbox"]), .parts-table td input.name, .parts-table td select { width: 100%; min-width: 0 !important; }
+  .parts-table tr[data-id] td:nth-last-child(2), .parts-table tr:not([data-id]) td:last-child { grid-column: span 4; }
+}
+
 /* phones: tab bar at the thumb instead of the menu button, one-row header on the 3D page */
 @media (max-width: 700px) {
   .app, .app.collapsed { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }

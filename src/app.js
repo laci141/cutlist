@@ -1741,17 +1741,17 @@
         <div class="material-head"><h2>${t("parts.yours")}</h2><span class="muted">${t("parts.rows", { n: state.parts.length })}</span>
           <button class="btn primary" type="button" data-action="add-part" style="margin-left:auto"><svg><use href="#i-plus"/></svg>${t("btn.addPart")}</button></div>
         ${state.parts.length ? `
-        <div class="table-wrap"><table>
+        <div class="table-wrap"><table class="parts-table">
           <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th><th>${t("f.grain")}</th><th>${t("f.edges")}</th><th></th></tr></thead>
           <tbody>${state.parts.map((p) => `
             <tr data-id="${esc(p.id)}">
               <td><input class="name" data-f="name" value="${esc(p.name)}" aria-label="${esc(t("f.name"))}"></td>
-              <td><input data-f="length" inputmode="decimal" value="${p.length}" aria-label="${esc(t("f.length"))}"></td>
-              <td><input data-f="width" inputmode="decimal" value="${p.width}" aria-label="${esc(t("f.width"))}"></td>
-              <td><input data-f="qty" type="number" min="1" value="${p.qty}" aria-label="${esc(t("f.quantity"))}" style="min-width:60px"></td>
-              <td><select data-f="material" aria-label="${esc(t("f.material"))}">${materialOptions(p.material)}</select></td>
-              <td><input type="checkbox" data-f="grain" ${p.grain ? "checked" : ""} aria-label="${esc(t("info.grainLock"))}"></td>
-              <td>${edgeChipButtons(p, true)}</td>
+              <td data-label="${esc(t("f.length"))}"><input data-f="length" inputmode="decimal" value="${p.length}" aria-label="${esc(t("f.length"))}"></td>
+              <td data-label="${esc(t("f.width"))}"><input data-f="width" inputmode="decimal" value="${p.width}" aria-label="${esc(t("f.width"))}"></td>
+              <td data-label="${esc(t("f.qty"))}"><input data-f="qty" type="number" min="1" value="${p.qty}" aria-label="${esc(t("f.quantity"))}" style="min-width:60px"></td>
+              <td data-label="${esc(t("f.material"))}"><select data-f="material" aria-label="${esc(t("f.material"))}">${materialOptions(p.material)}</select></td>
+              <td data-label="${esc(t("f.grain"))}"><input type="checkbox" data-f="grain" ${p.grain ? "checked" : ""} aria-label="${esc(t("info.grainLock"))}"></td>
+              <td data-label="${esc(t("f.edges"))}">${edgeChipButtons(p, true)}</td>
               <td><button class="icon-btn" type="button" data-del aria-label="${esc(t("btn.deleteNamed", { name: p.name }))}"><svg><use href="#i-close"/></svg></button></td>
             </tr>`).join("")}</tbody>
         </table></div>` : `<p class="empty">${t("parts.empty")}</p>`}
@@ -1759,9 +1759,9 @@
       <div class="glass-panel">
         <div class="material-head"><h2>${t("parts.generated")}</h2><span class="muted">${t("parts.generatedRows", { n: generated.length })}</span></div>
         ${generated.length ? `
-        <div class="table-wrap"><table>
+        <div class="table-wrap"><table class="parts-table">
           <thead><tr><th>${t("f.name")}</th><th class="num">${t("f.length")}</th><th class="num">${t("f.width")}</th><th class="num">${t("f.qty")}</th><th>${t("f.material")}</th><th>${t("f.edges")}</th></tr></thead>
-          <tbody>${generated.map((p) => `<tr><td>${esc(p.name)}</td><td class="num">${fmt(p.length, 1)}</td><td class="num">${fmt(p.width, 1)}</td><td class="num">${p.qty}</td><td>${esc(matName(materialById(p.material)))}</td><td>${edgeChipButtons(p, false)}</td></tr>`).join("")}</tbody>
+          <tbody>${generated.map((p) => `<tr><td>${esc(p.name)}</td><td data-label="${esc(t("f.length"))}" class="num">${fmt(p.length, 1)}</td><td data-label="${esc(t("f.width"))}" class="num">${fmt(p.width, 1)}</td><td data-label="${esc(t("f.qty"))}" class="num">${p.qty}</td><td data-label="${esc(t("f.material"))}">${esc(matName(materialById(p.material)))}</td><td data-label="${esc(t("f.edges"))}">${edgeChipButtons(p, false)}</td></tr>`).join("")}</tbody>
         </table></div>` : `<p class="empty">${t("parts.noCabinets")}</p>`}
       </div>`;
 
