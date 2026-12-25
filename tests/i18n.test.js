@@ -33,3 +33,14 @@ test("detect() prefers stored, then browser language, then English", () => {
   assert.equal(I18n.detect(null, ["fr-FR", "de-AT"]), "de");
   assert.equal(I18n.detect(null, ["fr-FR"]), "en");
 });
+
+test("wording: no 'furnitures', parts page names the menu item", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../src/i18n.js"), "utf8");
+  assert.doesNotMatch(src, /furnitures/i);
+  const values = (key) => [...src.matchAll(new RegExp(`"${key.replace(".", "\\.")}": "([^"]*)"`, "g"))].map((m) => m[1]);
+  const menu = values("nav.kitchen");
+  const hint = values("parts.generatedRows");
+  assert.equal(menu.length, 4);
+  assert.equal(hint.length, 4);
+  menu.forEach((name, n) => assert.ok(hint[n].includes(name), `${hint[n]} should name ${name}`));
+});

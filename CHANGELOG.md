@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-25
+
+### Fixed
+- Empty cutting plan and 3D view: "furniture" instead of "furnitures".
+- Parts page points to the "Furniture" page, which is what the menu calls it (all four languages).
+- Furniture cards: shelf, door and drawer counts read correctly for any number (EN, RO, DE).
+- Phones: each part is shown as a card, so material, grain and edges are visible without sideways scrolling.
+
 ## 2026-12-23 (4)
 
 ### Added
