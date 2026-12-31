@@ -563,7 +563,7 @@
     if (box.hidden) return;
     const gap = num(state.settings.frontGap, 3) || 3;
     const w = cab.width - gap;
-    const h = (Cutlist.cabinetHeights(cab).carcass - gap * cab.drawers) / cab.drawers;
+    const h = Cutlist.frontLayout(cab, state.settings).drawerH;
     if (!(w > 0) || !(h > 0)) return;
     const fromTop = num(state.settings.handleFromTop, 60);
     const r = Cutlist.drawerHandleHoles(cab, w, h, fromTop);
@@ -721,7 +721,7 @@
     });
   }
 
-  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "heightMode", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight", "legType", "rails", "bedHead", "bedClear", "bedRecess", "bedPlay", "bedStorage"];
+  const CAB_FIELDS = ["width", "height", "depth", "shelves", "doors", "drawers", "heightMode", "drawerPos", "drawerZone", "drawerSystem", "drawerHeight", "drawerNL", "drawerBoxHeight", "legType", "rails", "bedHead", "bedClear", "bedRecess", "bedPlay", "bedStorage"];
 
   /** Reads the cabinet form into a cabinet object (numbers parsed, defaults applied). */
   function readCabinetForm(form, id) {
@@ -739,6 +739,8 @@
       drawers: Math.max(0, Math.round(num(f.get("drawers")))),
       heightMode: f.get("heightMode") === "total" ? "total" : "carcass",
       ...fitOfForm(form, f, type),
+      drawerPos: ["top", "bottom"].includes(f.get("drawerPos")) ? String(f.get("drawerPos")) : "",
+      drawerZone: Math.max(0, num(f.get("drawerZone"))),
       drawerGrain: f.get("drawerGrain") === "v" ? "v" : "h",
       drawerFlow: f.get("drawerFlow") === "on",
       hingeGrid: f.get("hingeGrid") === "grid",
@@ -911,6 +913,8 @@
           <label class="field" data-carcass>${t("f.shelves")}<input name="shelves" type="number" min="0" step="1" value="${c.shelves}"></label>
           <label class="field" data-carcass>${t("f.doors")}<input name="doors" type="number" min="0" step="1" value="${c.doors}"></label>
           <label class="field" data-carcass>${t("f.drawers")}<input name="drawers" type="number" min="0" step="1" value="${c.drawers}"></label>
+          <label class="field" data-split>${t("f.drawerPos")}<select name="drawerPos">${opt("bottom", Cutlist.frontLayout({ ...c, doors: 1, drawers: 1 }, state.settings).onTop ? "top" : "bottom", t("f.drawerPos.bottom"))}${opt("top", Cutlist.frontLayout({ ...c, doors: 1, drawers: 1 }, state.settings).onTop ? "top" : "bottom", t("f.drawerPos.top"))}</select></label>
+          <label class="field" data-split>${t("f.drawerZone")}<input name="drawerZone" inputmode="decimal" value="${c.drawerZone || ""}"></label>
           <label class="field" data-hinges>${t("f.hingeGrid")}<select name="hingeGrid">${opt("grid", c.hingeGrid ? "grid" : "exact", t("f.hingeGrid.grid"))}${opt("exact", c.hingeGrid ? "grid" : "exact", t("f.hingeGrid.exact"))}</select></label>
           <label class="field" data-drawer>${t("f.drawerGrain")}<select name="drawerGrain">${opt("v", c.drawerGrain || "h", t("f.drawerGrain.v"))}${opt("h", c.drawerGrain || "h", t("f.drawerGrain.h"))}</select></label>
           <label class="field check" data-flow><span><input type="checkbox" name="drawerFlow" ${c.drawerFlow ? "checked" : ""}> ${t("f.drawerFlow")}</span><small class="muted">${t("f.drawerFlowHint")}</small></label>
@@ -978,8 +982,9 @@
       $("#bedBox", form).hidden = !bed;
       if (table) $("#cabHeights", form).textContent = t("fur.tableInfo", { h: fmt(tmp.height), leg: t("leg." + tmp.legType) });
       const sagW = innerWidth(tmp);
-      $("#cabSag", form).hidden = table || bed || !(tmp.shelves > 0 && sagW > 800);
-      $("#cabSag", form).textContent = t("fur.sag", { w: fmt(sagW) });
+      const warns = table || bed ? [] : [tmp.shelves > 0 && sagW > 800 ? t("fur.sag", { w: fmt(sagW) }) : "", tmp.doors > 2 ? t("fur.midDoor") : ""].filter(Boolean);
+      $("#cabSag", form).hidden = !warns.length;
+      $("#cabSag", form).textContent = warns.join(" ");
       if (bed) {
         const b = bedOf(tmp);
         $("#cabHeights", form).textContent = t("fur.bedInfo", { w: fmt(b.outW), l: fmt(b.outL), s: fmt(b.sideH), n: b.bases, bw: fmt(b.baseW), bl: fmt(b.baseL) });
@@ -989,6 +994,14 @@
         if (st && st.fits) $("#cabHeights", form).textContent += " · " + (st.kind === "drawers" ? t("fur.bedDrawers", { w: fmt(st.frontL), h: fmt(st.frontH), d: fmt(st.depth) }) : t("fur.bedBoxInfo", { n: st.count, w: fmt(st.width), l: fmt(st.length), h: fmt(st.height) }));
         $("#cabSag", form).hidden = !msg;
         $("#cabSag", form).textContent = msg;
+      }
+      // doors and drawers in one cabinet: the drawers get their own part of the front
+      const fr = Cutlist.frontLayout(tmp, state.settings);
+      const split = fr.split && !table && !bed;
+      form.querySelectorAll("[data-split]").forEach((l) => { l.hidden = !split; });
+      if (split) {
+        form.drawerZone.placeholder = `${t("dr.auto")} (${fmt(Cutlist.frontLayout({ ...tmp, drawerZone: 0 }, state.settings).zone)})`;
+        $("#cabHeights", form).innerHTML += `<br>${esc(t("fur.split", { d: fmt(fr.doorH, 1), n: tmp.drawers, f: fmt(fr.drawerH, 1) }))}`;
       }
       form.querySelector("[data-hinges]").hidden = !(tmp.doors > 0) || table || bed;
       form.querySelector("[data-flow]").hidden = !(tmp.drawers > 1 && tmp.drawerGrain === "v" && !table && !bed);
@@ -1022,6 +1035,8 @@
       else if (nm === autoName || nm.startsWith(autoName + " ")) form.name.value = nextAuto + nm.slice(autoName.length);
       autoName = nextAuto;
       const d = Cutlist.CABINET_DEFAULTS[form.type.value];
+      form.drawerZone.value = "";
+      form.drawerPos.value = Cutlist.FLOOR_TYPES.includes(form.type.value) ? "top" : "bottom";
       for (const k of CAB_FIELDS) if (d[k] !== undefined && form[k]) form[k].value = d[k];
       const fit = fitForType(form.type.value);
       form.useDefaultHandle.checked = fit.useDefaultHandle;
@@ -1145,6 +1160,8 @@
           <button class="btn primary" type="button" data-x="xlsx" style="grid-column:1/-1">${t("exp.xlsx")}</button>
           <button class="btn" type="button" data-x="print-plan">${t("exp.printPlan")}</button>
           <button class="btn" type="button" data-x="print-labels">${t("exp.printLabels")}</button>
+          <button class="btn" type="button" data-x="skp">${t("exp.skp")}</button>
+          <button class="btn" type="button" data-x="stl">${t("exp.stl")}</button>
           <button class="btn" type="button" data-x="json">${t("exp.json")}</button>
           <button class="btn" type="button" data-x="import">${t("exp.import")}</button>
         </div>
@@ -1168,6 +1185,7 @@
       else if (x === "csv-layout") downloadCsvLayout();
       else if (x === "print-plan") printMode("plan");
       else if (x === "print-labels") printMode("labels");
+      else if (x === "skp" || x === "stl") download3d(x, b);
       else if (x === "json") download(`${slug(state.name)}.cutlist.json`, JSON.stringify(state, null, 2), "application/json");
       else if (x === "import") $("[data-file]", backdrop).click();
     });
@@ -1185,6 +1203,89 @@
         toast(t("exp.openFailed", { error: err.message }));
       }
     });
+  }
+
+  // ------------------------------------------------------------------ furniture from a link (MCP server)
+
+  /** "#p=..." in the address: shows what is in it, keeps the open project under Projects, then opens it in 3D. */
+  async function openShared() {
+    const hash = location.hash;
+    let shared;
+    try {
+      shared = await Share.fromHash(hash);
+    } catch (err) {
+      history.replaceState(null, "", "#" + view);
+      toast(t("share.bad"));
+      return;
+    }
+    const open = () => {
+      const next = defaultState();
+      next.name = shared.name || t("share.name");
+      Object.assign(next.settings, shared.settings);
+      for (const b of shared.boards) {
+        const own = next.materials.find((m) => m.id === b.id);
+        if (own) Object.assign(own, b);
+        else next.materials.push({ name: b.id, length: 2800, width: 2070, thickness: 18, grain: false, price: 0, ...b });
+        if (b.id === "carcass" && b.thickness) next.settings.carcassThickness = b.thickness;
+      }
+      next.cabinets = shared.cabinets.map((c) => ({
+        ...c, id: uid(), name: c.name || cabType(c.type),
+        // the link carries its own handles and legs, not the project defaults
+        useDefaultHandle: false, useDefaultLegs: false,
+      }));
+      state = migrate(next);
+      planCache = { key: "", result: null };
+      save();
+      view = "";
+      go("view3d");
+      toast(t("exp.opened", { name: state.name }));
+    };
+    history.replaceState(null, "", "#" + view);
+    if (!state.cabinets.length && !state.parts.length) { open(); return; }
+    openModal({
+      title: t("share.title"),
+      body: `<p>${t("share.body")}</p><ul>${shared.cabinets.map((c) => `<li>${esc(c.name || cabType(c.type))} · ${fmt(c.width)} × ${fmt(c.height)} × ${fmt(c.depth)} mm</li>`).join("")}</ul><p class="hint">${esc(t("share.keep", { name: projectLabel(state.name) }))}</p>`,
+      submitLabel: t("btn.open"),
+      onSubmit() {
+        // the open project stays: under its own name, or a free one when that is taken by another project
+        const projects = load(STORE_PROJECTS) || {};
+        let name = state.name;
+        for (let n = 2; projects[name] && JSON.stringify(projects[name]) !== JSON.stringify(state); n++) name = `${state.name} (${n})`;
+        projects[name] = { ...state, name };
+        try {
+          localStorage.setItem(STORE_PROJECTS, JSON.stringify(projects));
+        } catch {
+          toast(t("foot.saveFailed"));
+          return false;
+        }
+        open();
+      },
+    });
+  }
+
+  /** Furniture shown in 3D -> SketchUp or STL file. Built from a separate closed view, whatever the 3D page shows. */
+  async function download3d(kind, button) {
+    const model = kitchenModel();
+    if (!model.cabinets.length) { toast(t("v3.empty")); return; }
+    button.disabled = true;
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:fixed;left:-9999px;top:0;width:64px;height:64px";
+    document.body.appendChild(holder);
+    let tmp = null;
+    try {
+      viewerModule = viewerModule || (await import("./view3d.js"));
+      const { toSkp, toStl } = await import("./export3d.js");
+      tmp = viewerModule.createViewer(holder, model, {});
+      const solids = tmp.solids().map((s) => ({ ...s, name: I18n.STRINGS.en["pn." + s.name] ? t("pn." + s.name) : t("x3." + s.name) }));
+      const bytes = kind === "skp" ? toSkp(solids, await import("./vendor/openskp-bundle.js")) : toStl(solids);
+      download(`${slug(state.name)}.${kind}`, bytes, kind === "skp" ? "application/vnd.sketchup.skp" : "model/stl");
+    } catch (err) {
+      toast(t("exp.failed3d", { error: err.message }));
+    } finally {
+      if (tmp) tmp.dispose();
+      holder.remove();
+      button.disabled = false;
+    }
   }
 
   const HELP_TABS = ["start", "table", "cabinet", "bed", "window", "door", "info"];
@@ -1832,23 +1933,28 @@
         : `<line x1="${cx - bar / 2}" x2="${cx + bar / 2}" y1="${cy}" y2="${cy}" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
     };
     let fronts = "";
+    const fl = Cutlist.frontLayout(c, state.settings);
     if (c.drawers > 0) {
-      const dh = h / c.drawers;
+      const dh = (fl.zone * sc) / c.drawers;
+      const yd = y0 + (fl.split && !fl.onTop ? h - fl.zone * sc : 0);
       for (let i = 0; i < c.drawers; i++) {
-        fronts += `<rect x="${x0 + 1}" y="${y0 + i * dh + 1}" width="${w - 2}" height="${dh - 2}" rx="1.5" fill="rgba(168,85,247,.35)" stroke="rgba(255,255,255,.6)"/>`;
-        const r = Cutlist.drawerHandleHoles(c, c.width, carcass / c.drawers, num(state.settings.handleFromTop, 60));
+        fronts += `<rect x="${x0 + 1}" y="${yd + i * dh + 1}" width="${w - 2}" height="${dh - 2}" rx="1.5" fill="rgba(168,85,247,.35)" stroke="rgba(255,255,255,.6)"/>`;
+        const r = Cutlist.drawerHandleHoles(c, c.width, fl.zone / c.drawers, num(state.settings.handleFromTop, 60));
         if (r.holes.length) {
           const mid = (k) => (r.holes[0][k] + r.holes[r.holes.length - 1][k]) / 2;
-          fronts += handle(x0 + mid("x") * sc, y0 + i * dh + mid("y") * sc, r.vertical);
+          fronts += handle(x0 + mid("x") * sc, yd + i * dh + mid("y") * sc, r.vertical);
         }
       }
-    } else if (c.doors > 0) {
+    }
+    if (c.doors > 0 && (fl.split || !(c.drawers > 0))) {
+      const yo = y0 + fl.doorZoneTop * sc;
+      const ho = (fl.doorZoneBottom - fl.doorZoneTop) * sc;
       const dw = w / c.doors;
       for (let i = 0; i < c.doors; i++) {
-        fronts += `<rect x="${x0 + i * dw + 1}" y="${y0 + 1}" width="${dw - 2}" height="${h - 2}" rx="1.5" fill="rgba(56,189,248,.3)" stroke="rgba(255,255,255,.6)"/>`;
+        fronts += `<rect x="${x0 + i * dw + 1}" y="${yo + 1}" width="${dw - 2}" height="${ho - 2}" rx="1.5" fill="rgba(56,189,248,.3)" stroke="rgba(255,255,255,.6)"/>`;
         const right = c.doors === 1 || i % 2 === 0;
         const hx = x0 + i * dw + (right ? dw - 4 : 4);
-        const hy = c.type === "wall" ? y0 + h - Math.min(10, h / 4) : y0 + Math.min(10, h / 4);
+        const hy = c.type === "wall" ? yo + ho - Math.min(10, ho / 4) : yo + Math.min(10, ho / 4);
         fronts += handle(hx, hy, true);
       }
     }
@@ -2310,14 +2416,14 @@
         wallHeight: num(lay.layout.wallHeight, 2600),
         runs: run ? lay.runs.map((r) => ({ ...r, top: floorTop(r.wall), thickness: thickOf("worktop") })) : [],
       },
-      worktopBoard: { id: topBoard.id, name: topBoard.name, color: boardColor(topBoard), grain: Boolean(topBoard.grain) },
+      worktopBoard: { id: topBoard.id, name: topBoard.name, label: matName(topBoard), color: boardColor(topBoard), grain: Boolean(topBoard.grain) },
       cabinets: state.cabinets.filter((c) => !(state.hide3d || []).includes(c.id)).map((c) => {
         const roles = Cutlist.cabinetRoles(c);
         const boards = {};
         const thick = {};
         for (const r of BOARD_ROLES) {
           const m = materialById(roles.materials[r]) || {};
-          boards[r] = { id: m.id, name: m.name, color: boardColor(m), grain: Boolean(m.grain) };
+          boards[r] = { id: m.id, name: m.name, label: matName(m), color: boardColor(m), grain: Boolean(m.grain) };
           thick[r] = thickOf(roles.materials[r]);
         }
         const h = Cutlist.cabinetHeights(c);
@@ -2326,7 +2432,7 @@
         return {
           id: c.id, name: c.name, type: c.type, category: Cutlist.categoryOf(c.type), legType: c.legType || "panel", rails: num(c.rails),
           ...(isBed(c.type) ? (() => { const bed = bedOf(c); return { width: bed.outW, depth: bed.outL, height: Math.max(bed.head, bed.top), legs: 0, bed }; })() : { width: num(c.width), depth: num(c.depth), height: h.carcass, legs: h.legs }),
-          shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers),
+          shelves: num(c.shelves), doors: num(c.doors), drawers: num(c.drawers), front: Cutlist.frontLayout(c, state.settings),
           handleType: c.handleType || "none", handleSpacing: num(c.handleSpacing, 128),
           handleOrient: c.handleOrient || "v", handleTop: num(c.handleTop, num(state.settings.handleFromTop, 60)), handleSide: num(c.handleSide, num(state.settings.handleInset, 35)),
           drawerGrain: c.drawerGrain === "v" ? "v" : "h",
@@ -2386,7 +2492,7 @@
             <span class="vsep"></span>
             ${b("iso", t("v3.iso"))}${b("front", t("v3.front"))}${b("side", t("v3.side"))}${b("top", t("v3.top"))}
             <span class="vsep"></span>
-            ${b("shot", t("v3.shot"))}
+            ${b("shot", t("v3.shot"))}${b("export", t("exp.title"))}
             <small class="viewer-tip">${t("v3.tip")}</small>
           </div>
           ${b("full", t("v3.full"), "full")}
@@ -2456,6 +2562,7 @@
       if (!btn) return;
       const a = btn.dataset.v3;
       if (a === "full") { toggleFullscreen(wrap); onFs(); return; }
+      if (a === "export") { wrap.classList.remove("cover"); if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); onFs(); exportDialog(); return; }
       if (!viewer) return;
       if (a === "open") { const on = viewer.toggleOpen(); btn.classList.toggle("on", on); label("open", on ? "v3.close" : "v3.open"); el.querySelector('[data-v3="explode"]').classList.remove("on"); }
       else if (a === "explode") { const on = viewer.toggleExplode(); btn.classList.toggle("on", on); if (on) { const ob = el.querySelector('[data-v3="open"]'); ob.classList.remove("on"); label("open", "v3.open"); } }
@@ -3057,7 +3164,7 @@
   $("#collapseBtn").addEventListener("click", () => setCollapsed(!app.classList.contains("collapsed")));
   for (const id of ["#menuBtn", "#tabMenu"]) $(id).addEventListener("click", () => setDrawer(!app.classList.contains("drawer-open")));
   $("#scrim").addEventListener("click", () => setDrawer(false));
-  window.addEventListener("hashchange", () => go(location.hash.slice(1)));
+  window.addEventListener("hashchange", () => (Share.isShared(location.hash) ? openShared() : go(location.hash.slice(1))));
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -3099,5 +3206,7 @@
   setCollapsed(localStorage.getItem(STORE_SIDEBAR) === "1");
   I18n.setLang(I18n.detect(localStorage.getItem(STORE_LANG), navigator.languages || [navigator.language]));
   applyStatic();
+  const sharedHash = Share.isShared(location.hash) ? location.hash : "";
   render();
+  if (sharedHash) { history.replaceState(null, "", sharedHash); openShared(); }
 })();

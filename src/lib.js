@@ -412,6 +412,47 @@
   }
 
   /**
+   * Where the doors and drawer fronts of one cabinet sit, mm from the top of the carcass.
+   * Doors and drawers share the front: the drawers get a part of its own height
+   * (drawerZone, or 200 mm per drawer) at the bottom or at the top (drawerPos), the
+   * doors the rest, and a fixed shelf (divider) sits behind the line between them.
+   * Only doors or only drawers: they cover the whole front.
+   */
+  function frontLayout(cab, settings) {
+    const gap = Number(settings.frontGap) || 3;
+    const H = cabinetHeights(cab).carcass;
+    const doors = doorCount(cab);
+    const drawers = Number(cab.drawers) || 0;
+    const split = doors > 0 && drawers > 0 && cab.type !== "cornerL" && cab.type !== "cornerBlind";
+    let zone = drawers > 0 ? H : 0;
+    if (split) {
+      // a drawer needs about 80 mm, the doors keep at least 200 mm
+      const lo = Math.min(80 * drawers, H / 2);
+      const hi = Math.max(lo, H - 200);
+      const wanted = Number(cab.drawerZone) > 0 ? Number(cab.drawerZone) : Math.min(200 * drawers, H / 2);
+      zone = Math.min(hi, Math.max(lo, wanted));
+    }
+    const onTop = split && (cab.drawerPos === "top" || (cab.drawerPos !== "bottom" && FLOOR_TYPES.includes(cab.type)));
+    const doorZone = split ? H - zone : H;
+    return {
+      split, onTop, zone,
+      divider: split ? (onTop ? zone : H - zone) : 0, // centre line of the divider
+      doorTop: (split && onTop ? zone : 0) + gap / 2,
+      doorH: doorZone - gap,
+      doorZoneTop: split && onTop ? zone : 0,
+      doorZoneBottom: split && !onTop ? H - zone : H,
+      drawerTop: (split && !onTop ? H - zone : 0) + gap / 2,
+      drawerH: drawers > 0 ? (zone - gap * drawers) / drawers : 0,
+    };
+  }
+
+  /** Fixed shelves: tall and wardrobe units have one; the divider under or over the drawers is one too. */
+  function fixedShelfCount(cab, split) {
+    if (cab.type === "wardrobe") return split ? 2 : 1;
+    return cab.type === "tall" || split ? 1 : 0;
+  }
+
+  /**
    * Rule-of-thumb hinge count by door height for ~600 mm wide doors
    * (interpolated from hinge maker charts; heavy doors need more).
    */
@@ -485,9 +526,7 @@
       return out;
     }
     // wooden drawer box
-    const { carcass } = cabinetHeights(cab);
-    const gap = Number(settings.frontGap) || 3;
-    const frontH = (carcass - gap * drawers) / drawers;
+    const frontH = frontLayout(cab, settings).drawerH;
     const boxH = Number(cab.drawerBoxHeight) > 0 ? Number(cab.drawerBoxHeight) : Math.max(60, Math.round(frontH - 40));
     const inside = LW - sys.insideW;
     const len = nl - (Number(sys.lengthDeduct) || 0);
@@ -499,8 +538,7 @@
   }
 
   function cabinetHardware(cab, settings) {
-    const gap = Number(settings.frontGap) || 3;
-    const { carcass, legs } = cabinetHeights(cab);
+    const { legs } = cabinetHeights(cab);
     const W = Number(cab.width) || 0;
     const doors = doorCount(cab);
     const drawers = Number(cab.drawers) || 0;
@@ -521,7 +559,7 @@
       legMax: adjustable ? Number(cab.legMax) || 0 : 0,
       legLoad: legCount ? Number(cab.legLoad) || 0 : 0,
       plinthLength: footType === "plinth" ? W : 0,
-      hinges: doors * hingesPerDoor(carcass - gap),
+      hinges: doors * hingesPerDoor(frontLayout(cab, settings).doorH),
       handles,
       handleType,
       handleSpacing: handleType === "bar" ? Number(cab.handleSpacing) || 128 : 0,
@@ -652,7 +690,8 @@
     } else {
       add("Top", inner, D, 1, "top", BAND_FRONT, true);
     }
-    if (cab.type === "tall" || cab.type === "wardrobe") add("Fixed shelf", inner, D - 20, 1, "shelf", BAND_FRONT, true);
+    const front = frontLayout(cab, settings);
+    add("Fixed shelf", inner, D - 20, fixedShelfCount(cab, front.split), "shelf", BAND_FRONT, true);
     // loose shelves: 2 mm play, set back 20 mm from the front edge
     add("Shelf", inner - 2, D - 20, Number(cab.shelves) || 0, "shelf", BAND_FRONT, true);
     add("Back", W - 4, H - 4, 1, "back", BAND_NONE, false);
@@ -665,11 +704,11 @@
       add("Door", H - gap, W - blind - gap, 1, "front", BAND_ALL, true);
       add("Blind panel", H - gap, blind - gap, 1, "body", BAND_NONE, true);
     } else if (doors > 0) {
-      add("Door", H - gap, (W - gap * doors) / doors, doors, "front", BAND_ALL, true);
+      add("Door", front.doorH, (W - gap * doors) / doors, doors, "front", BAND_ALL, true);
     }
     if (drawers > 0) {
       // length runs along the grain; cabinets saved before this setting existed keep the horizontal grain
-      const fh = (H - gap * drawers) / drawers;
+      const fh = front.drawerH;
       if (cab.drawerGrain === "v") {
         add("Drawer front", fh, W - gap, drawers, "front", BAND_ALL, true);
         // continuous grain: the fronts of one cabinet are cut from one strip
@@ -901,18 +940,22 @@
     const sideR = { key: "sideR", name: "Right side", w: D, h: H, holes: [], mirror: true };
 
     // doors: Blum CLIP top cup Ø35 × 13 at boring distance from the hinge edge, plate 37/32 on the side
-    const doorH = H - gap;
+    const fl = frontLayout(cab, settings);
+    const doorH = fl.doorH;
     const doorW = cab.type === "cornerBlind" ? W - (Number(cab.blind) || D + 40) - gap : cab.type === "cornerL" ? W - D - gap : doors ? (W - gap * doors) / doors : 0;
-    const hingeCount = doorH <= 900 ? 2 : doorH <= 1600 ? 3 : doorH <= 2000 ? 4 : 5;
+    const hingeCount = hingesPerDoor(doorH);
     const hy = hingePositions(doorH, hingeCount, d.hingeOffset, Boolean(cab.hingeGrid));
-    const plateYs = doors > 0 ? hy.flatMap((y) => [y + gap / 2 - 16, y + gap / 2 + 16]) : [];
+    const plateYs = doors > 0 ? hy.flatMap((y) => [y + fl.doorTop - 16, y + fl.doorTop + 16]) : [];
 
     // shelf pins: System 32 rows, 37 mm from front and back, Ø5 × 13
     if ((Number(cab.shelves) || 0) > 0) {
-      const from = tbBottom + 64;
+      // doors over (or under) drawers: loose shelves only behind the doors
+      const half = thick(mat.shelf) / 2;
+      const from = fl.doorZoneTop > 0 ? fl.doorZoneTop + half + 64 : tbBottom + 64;
+      const to = fl.doorZoneBottom < H ? fl.doorZoneBottom - half - 64 : H - tbTop - 64;
       // hinges on the grid: the pins share the row of the mounting plates
       const start = cab.hingeGrid && plateYs.length ? from + ((((plateYs[0] - from) % 32) + 32) % 32) : from;
-      for (let y = start; y <= H - tbTop - 64 + 0.01; y += 32) {
+      for (let y = start; y <= to + 0.01; y += 32) {
         const near = Math.min(Infinity, ...plateYs.map((q) => Math.abs(q - y)));
         // too close to a plate hole: no shelf can sit at this height, so leave out all its pins on both sides
         if (near > 0.05 && near < PIN_PLATE_MIN) continue;
@@ -934,7 +977,7 @@
       for (const q of door.holes) q.x = Math.round((doorW - q.x) * 10) / 10;
       parts.push(door);
       const side = left ? sideL : sideR;
-      const yOnSide = gap / 2;
+      const yOnSide = fl.doorTop;
       for (const y of hy) {
         side.holes.push({ kind: "plate", x: 37, y: y + yOnSide - 16, d: 5, depth: 13 });
         side.holes.push({ kind: "plate", x: 37, y: y + yOnSide + 16, d: 5, depth: 13 });
@@ -943,7 +986,7 @@
 
     // drawers: handle on each front; Blum cabinet profile screws on both sides
     if (drawers > 0) {
-      const fh = (H - gap * drawers) / drawers;
+      const fh = fl.drawerH;
       const box = drawerBoxParts(cab, W - thick(mat.sideL) - thick(mat.sideR), settings);
       const screws = runnerScrews(cab.drawerSystem, box.nl);
       for (let i = 0; i < drawers; i++) {
@@ -951,7 +994,7 @@
         addHandle(front, cab, d, false, false);
         parts.push(front);
         // drawer i counted from the top: lower edge of its opening, measured from the top
-        const lower = (i + 1) * (fh + gap) - gap / 2;
+        const lower = fl.drawerTop + (i + 1) * (fh + gap) - gap;
         const y = Math.round((lower - d.runnerHoleHeight) * 10) / 10;
         for (const side of [sideL, sideR]) for (const x of screws) side.holes.push({ kind: "runner", x, y, d: 5, depth: 13, check: true });
       }
@@ -1016,6 +1059,8 @@
     bedGeometry,
     BED_STORAGE,
     doorCount,
+    frontLayout,
+    fixedShelfCount,
     drawerHandleHoles,
     drillPlan,
     drillDxf,

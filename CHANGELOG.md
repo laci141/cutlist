@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-31 (2)
+
+### Added
+- Doors and drawers in one cabinet: the drawers get their own part of the front, below or above the doors, with a height you can set. Cutting plan, drilling plan, hardware and 3D view follow it, and a fixed shelf separates the two parts.
+- SketchUp export (.skp, opens in SketchUp 2017 and newer, millimetres): one component per furniture piece with every part named inside it; equal parts share one component.
+- STL export (millimetres), and an export button in the 3D view.
+- Furniture links: the MCP server returns a link that opens its furniture in the app in 3D, ready to edit. The project open before stays under Projects.
+- MCP server: leg range, drawer position and height, handle type, handles at half height, headboard height, total height with legs.
+- Notice in the furniture window: with more than two doors the inner doors need an upright panel for their hinges.
+
+### Fixed
+- Cabinets with doors and drawers: the doors and the drawer fronts were both made for the full height and covered each other. Open such saved cabinets and check the new sizes before cutting.
+
 ## 2026-12-31
 
 ### Added

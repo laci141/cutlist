@@ -33,6 +33,9 @@ https://cutlist-44l.pages.dev/
 - **Cost estimate**: price per sheet + edging price.
 - **Excel export (.xlsx)**: one workbook with cut list, sheet layout and hardware. The file is read back after it is built and the row/column counts of every sheet are checked before download (no external library).
 - **Export**: cut list CSV and sheet layout CSV (Excel-friendly: `;` separator, UTF-8 BOM), printable cutting plan, printable part labels, project file (JSON).
+- **3D export**: SketchUp (.skp, 2017 format, millimetres, named components) and STL. Changes made in SketchUp do not come back into the cut list.
+- **Furniture links**: `#p=…` after the address holds the furniture itself (compressed, nothing is stored on a server); the MCP server writes such links.
+- **Doors and drawers in one cabinet**: drawers below or above the doors, height of the drawer part adjustable.
 - **Projects**: save several projects in the browser, open and delete them.
 - **Languages**: Hungarian, English, Romanian, German (HU / EN / RO / DE switch top right; remembers your choice, first visit follows the browser language).
 - **UI**: collapsible sidebar (`[`), drop-down modal windows, keyboard shortcuts (`N` part, `K` cabinet, `1`–`6` views, `?` help), glass-panel design for desktop and mobile.
@@ -84,6 +87,8 @@ creates the tag and the GitHub Release with that changelog entry as its notes.
 ## Third-party
 
 `src/vendor/three-bundle.js`: [three.js](https://threejs.org) r187 with OrbitControls and RoomEnvironment, MIT License, © 2010–2026 three.js authors (licence header kept in the file).
+
+`src/vendor/openskp-bundle.js`: the SketchUp writer of [OpenSKP](https://github.com/iamahsanmehmood/openskp) 1.11.0, MIT License, © 2024-2026 Ahsan Mehmood; loaded only for the SketchUp export.
 
 ## License
 
