@@ -180,6 +180,7 @@ export function createViewer(container, kitchen, opts = {}) {
     });
     // "-h": long side horizontal, the grain runs along the length as in the cutting plan
     m.userData.alongX = role.endsWith("-h");
+    m.userData.look = { color: look.color, name: (board && (board.label || board.name)) || "" }; // for the 3D export
     matCache.set(key, m);
     return m;
   }
@@ -216,26 +217,31 @@ export function createViewer(container, kitchen, opts = {}) {
 
   /** Bar handle (2 posts) or knob, centred at (x, y) on a front of thickness tf. */
   function handle(parent, type, spacing, x, y, z, vertical) {
+    if (type !== "knob" && type !== "bar") return;
+    // one group per handle, so the 3D export has one part for it
+    const hg = new THREE.Group();
+    hg.position.set(x * MM, y * MM, z * MM);
+    hg.userData.part = "handle";
+    parent.add(hg);
     if (type === "knob") {
       const k = new THREE.Mesh(new THREE.SphereGeometry(0.014, 24, 16), steel);
-      k.position.set(x * MM, y * MM, (z + 22) * MM);
+      k.position.set(0, 0, 22 * MM);
       k.castShadow = true;
-      parent.add(k);
+      hg.add(k);
       return;
     }
-    if (type !== "bar") return;
     const len = spacing + 30;
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, len * MM, 16), steel);
     if (!vertical) bar.rotation.z = Math.PI / 2;
-    bar.position.set(x * MM, y * MM, (z + 30) * MM);
+    bar.position.set(0, 0, 30 * MM);
     bar.castShadow = true;
-    parent.add(bar);
+    hg.add(bar);
     for (const s of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.03, 12), steel);
       post.rotation.x = Math.PI / 2;
       const off = (s * spacing) / 2;
-      post.position.set((x + (vertical ? 0 : off)) * MM, (y + (vertical ? off : 0)) * MM, (z + 15) * MM);
-      parent.add(post);
+      post.position.set((vertical ? 0 : off) * MM, (vertical ? off : 0) * MM, 15 * MM);
+      hg.add(post);
     }
   }
 
@@ -285,6 +291,7 @@ export function createViewer(container, kitchen, opts = {}) {
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, L * MM, 18), legMat);
         leg.position.set(lx * MM, (L / 2) * MM, (lz - D) * MM);
         leg.castShadow = true;
+        leg.userData.part = "foot";
         g.add(leg);
       }
     }
@@ -304,21 +311,27 @@ export function createViewer(container, kitchen, opts = {}) {
       box(g, th.sideL, yb + H - th.top, zb, iw, th.top, D, m("top"), tag("top", 1, [0, 1, 0]));
     }
     const loose = cab.shelves;
-    const shelves = loose + (cab.type === "tall" || cab.type === "wardrobe" ? 1 : 0);
+    const fl = cab.front; // doors and drawers from the shared front layout
+    const zLow = H - fl.doorZoneBottom; // door part of the carcass, from its bottom
+    const zHigh = H - fl.doorZoneTop;
+    // the divider between doors and drawers is the fixed shelf of a tall unit
+    if (fl.split) box(g, th.sideL, yb + H - fl.divider - th.shelf / 2, zb + 20, iw, th.shelf, D - 20, m("shelf"), tag("fixedShelf", 1, [0, 0, 1.2]));
+    const shelves = loose + ((cab.type === "tall" && !fl.split) || cab.type === "wardrobe" ? 1 : 0);
     let looseNo = 0;
     for (let i = 1; i <= shelves; i++) {
       // wardrobe: hat shelf 350 mm below the top, loose shelves spread below it
-      const ys = cab.type === "wardrobe" ? (i === shelves ? yb + H - 350 : yb + ((H - 350) * i) / shelves) : yb + (H * i) / (shelves + 1);
-      const fixed = (cab.type === "tall" && i === Math.ceil(shelves / 2)) || (cab.type === "wardrobe" && i === shelves);
+      const ys = cab.type === "wardrobe" ? (i === shelves ? yb + zHigh - 350 : yb + zLow + ((zHigh - zLow - 350) * i) / shelves) : yb + zLow + ((zHigh - zLow) * i) / (shelves + 1);
+      const fixed = (cab.type === "tall" && !fl.split && i === Math.ceil(shelves / 2)) || (cab.type === "wardrobe" && i === shelves);
       if (!fixed) looseNo += 1;
-      box(g, th.sideL + 1, ys, zb + 20, iw - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", 1, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
+      box(g, th.sideL + 1, ys, zb + 20, iw - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", fl.split ? 2 : 1, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
     }
     box(g, 2, yb + 2, zb - th.back, W - 4, H - 4, th.back, m("back"), tag("back", 1, [0, 0, -1]));
     if (cab.type === "wardrobe" && cab.rails > 0) {
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, (iw - 2) * MM, 20), steel);
       rod.rotation.z = Math.PI / 2;
-      rod.position.set((th.sideL + iw / 2) * MM, (yb + H - 350 - 60) * MM, (-D / 2) * MM);
+      rod.position.set((th.sideL + iw / 2) * MM, (yb + zHigh - 350 - 60) * MM, (-D / 2) * MM);
       rod.castShadow = true;
+      rod.userData.part = "rod";
       g.add(rod);
     }
 
@@ -337,24 +350,24 @@ export function createViewer(container, kitchen, opts = {}) {
         const pivot = new THREE.Group();
         pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
         g.add(pivot);
-        box(pivot, left ? 0 : -dw, yb + gap / 2, 1, dw, H - gap, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
+        box(pivot, left ? 0 : -dw, yb + H - fl.doorTop - fl.doorH, 1, dw, fl.doorH, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
         // handle centre from the first hole (from top; wall units from bottom) and the side distance
-        const hp = handlePos(cab, H - gap);
-        const doorTop = yb + gap / 2 + H - gap;
-        const hy = cab.type === "wall" ? yb + gap / 2 + hp.along : doorTop - hp.along;
+        const hp = handlePos(cab, fl.doorH);
+        const doorTop = yb + H - fl.doorTop;
+        const hy = cab.type === "wall" ? doorTop - fl.doorH + hp.along : doorTop - hp.along;
         const hx = hp.across;
         handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - hx : -dw + hx, hy, 1 + tf, hp.vertical);
         animated.push({ kind: "door", obj: pivot, target: left ? -DOOR_OPEN : DOOR_OPEN, value: 0 });
       }
     }
     if (cab.drawers > 0) {
-      const fh = (H - gap * cab.drawers) / cab.drawers;
+      const fh = fl.drawerH;
       const nl = Math.min(cab.nl || D - 10, D - 10);
       const flowShift = cab.drawerFlow && cab.drawerGrain === "v" && cab.drawers > 1 ? ((panelNo++) * 0.381966) % 1 : null;
       for (let i = 0; i < cab.drawers; i++) {
         const dg = new THREE.Group();
         g.add(dg);
-        const yf = yb + gap / 2 + (cab.drawers - 1 - i) * (fh + gap);
+        const yf = yb + H - fl.drawerTop - fh - i * (fh + gap);
         box(dg, gap / 2, yf, 1, W - gap, fh, tf, m(cab.drawerGrain === "v" ? "front" : "front-h"), tag("drawerFront", cab.drawers - i, [0, 0, 1]), flowShift === null ? null : { shift: flowShift, lift: yf });
         // same holes as the drilling plan (y from the top edge of the front)
         const dh = globalThis.Cutlist && globalThis.Cutlist.drawerHandleHoles
@@ -367,8 +380,10 @@ export function createViewer(container, kitchen, opts = {}) {
         }
         // drawer box: steel sides + board bottom/back
         const bh = Math.max(60, Math.min(fh - 40, 200));
-        box(dg, th.sideL + 6, yf + 15, -nl, 16, bh, nl, drawerSteel);
-        box(dg, W - th.sideR - 22, yf + 15, -nl, 16, bh, nl, drawerSteel);
+        for (const xs of [th.sideL + 6, W - th.sideR - 22]) {
+          const ds = box(dg, xs, yf + 15, -nl, 16, bh, nl, drawerSteel);
+          if (ds) ds.userData.part = "drawerSide";
+        }
         box(dg, th.sideL + 22, yf + 15, -nl, iw - 44, 16, nl, m("drawer"), tag("drawerBottom", cab.drawers - i, [0, -0.4, 0.8]));
         box(dg, th.sideL + 22, yf + 15, -nl, iw - 44, bh - 10, 16, m("drawer"), tag("drawerBack", cab.drawers - i, [0, 0.4, -0.8]));
         animated.push({ kind: "drawer", obj: dg, target: nl * 0.85 * MM, value: 0, delay: i * 0.08 });
@@ -508,7 +523,7 @@ export function createViewer(container, kitchen, opts = {}) {
     }
     const slat = material({ id: "slat", name: "beech", color: "#d9b98a", grain: true }, "leg");
     const n = Math.max(2, Math.round(b.inL / 130));
-    for (let i = 0; i < n; i++) box(g, th.sideL + 8, b.slatY, zIn + 30 + (i * (b.inL - 60 - 70)) / (n - 1), b.inW - 16, 20, 70, slat);
+    for (let i = 0; i < n; i++) box(g, th.sideL + 8, b.slatY, zIn + 30 + (i * (b.inL - 60 - 70)) / (n - 1), b.inW - 16, 20, 70, slat).userData.part = "slat";
     root.add(g);
     cabinetGroups.push(g);
     label(`${cab.name} · ${Math.round(b.baseW * b.bases)} × ${Math.round(b.baseL)}`, x0 + b.outW / 2, b.head + 90, z0 - b.outL);
@@ -784,7 +799,71 @@ export function createViewer(container, kitchen, opts = {}) {
     });
   }
 
+  /**
+   * Every part for the 3D export, as built (closed, not exploded): { group, groupName, name,
+   * flat, color, material, matrix, faces }. faces: convex polygons in metres in the part's own
+   * axes, corners counter-clockwise seen from outside.
+   */
+  function solids() {
+    root.updateMatrixWorld(true);
+    const out = [];
+    const facesOf = (geo) => {
+      const p = geo.parameters;
+      if (geo.type === "BoxGeometry") {
+        const [x, y, z] = [p.width / 2, p.height / 2, p.depth / 2];
+        return [
+          [[x, -y, -z], [x, y, -z], [x, y, z], [x, -y, z]], [[-x, -y, -z], [-x, -y, z], [-x, y, z], [-x, y, -z]],
+          [[-x, y, -z], [-x, y, z], [x, y, z], [x, y, -z]], [[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z]],
+          [[-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]], [[-x, -y, -z], [-x, y, -z], [x, y, -z], [x, -y, -z]],
+        ];
+      }
+      // rings from the top down, joined by flat four-sided faces; a ring of radius 0 is a point
+      const N = 16;
+      const rings = geo.type === "CylinderGeometry"
+        ? [[p.radiusTop, p.height / 2], [p.radiusBottom, -p.height / 2]]
+        : Array.from({ length: 9 }, (_, i) => [i % 8 ? p.radius * Math.sin((Math.PI * i) / 8) : 0, p.radius * Math.cos((Math.PI * i) / 8)]);
+      const pt = ([rad, y], k) => [rad * Math.sin((2 * Math.PI * (k % N)) / N), y, rad * Math.cos((2 * Math.PI * (k % N)) / N)];
+      const faces = [];
+      for (let i = 0; i < rings.length - 1; i++) {
+        const [a, b] = [rings[i], rings[i + 1]];
+        for (let k = 0; k < N; k++) {
+          const f = [];
+          if (a[0]) f.push(pt(a, k + 1), pt(a, k)); else f.push([0, a[1], 0]);
+          if (b[0]) f.push(pt(b, k), pt(b, k + 1)); else f.push([0, b[1], 0]);
+          faces.push(f);
+        }
+      }
+      if (rings[0][0]) faces.push(Array.from({ length: N }, (_, k) => pt(rings[0], k)));
+      const last = rings[rings.length - 1];
+      if (last[0]) faces.push(Array.from({ length: N }, (_, k) => pt(last, N - k)));
+      return faces;
+    };
+    const look = (mesh) => mesh.material.userData.look || { color: "#" + mesh.material.color.getHexString(), name: "" };
+    const v = new THREE.Vector3();
+    const walk = (o, cabGroup) => {
+      const cab = o.userData.cabinet ? o : cabGroup;
+      const meshes = o.isMesh ? [o] : o.userData.part ? o.children : null;
+      if (!meshes) { for (const c of o.children) walk(c, cab); return; }
+      const faces = meshes.flatMap((mesh) => {
+        const fs = facesOf(mesh.geometry);
+        if (mesh === o) return fs;
+        mesh.updateMatrix();
+        return fs.map((f) => f.map((q) => v.set(...q).applyMatrix4(mesh.matrix).toArray()));
+      });
+      const l = look(meshes[0]);
+      out.push({
+        group: cab ? cab.id : 0, groupName: cab ? cab.userData.cabinet.name : "",
+        name: o.userData.part || (o.userData.tag && o.userData.tag.key) || (cab ? "part" : "worktop"),
+        flat: o.isMesh && o.geometry.type === "BoxGeometry", color: l.color, material: l.name,
+        matrix: o.matrixWorld.toArray(), faces,
+      });
+    };
+    walk(root, null);
+    return out;
+  }
+
   return {
+    solids,
     toggleExplode() { exploded = !exploded; if (exploded) open = false; if (camera.aspect < 1.2) view("iso"); return exploded; },
     clearPick() { highlight(null); },
     toggleOpen() { open = !open; return open; },

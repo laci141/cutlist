@@ -2,6 +2,7 @@
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import Share from "../../src/share.js";
 
 const PORT = 8799;
 const base = `http://127.0.0.1:${PORT}`;
@@ -50,6 +51,21 @@ try {
     assert.deepEqual(r.data.plans.flatMap((p) => p.unplaced), [], `${f.type}: unplaced parts`);
   }
 
+  // the unit from the request: doors above, drawers below, handles in the middle, 21 mm boards, legs 80-120 mm
+  const link = await call("cutlist_build_furniture", {
+    units: [{ type: "tall", name: "Szekrény", width: 800, height: 2000, depth: 550, doors: 3, drawers: 2, drawer_position: "bottom", leg_min: 80, leg_max: 120, handle_position: "middle" }],
+    boards: [{ id: "carcass", thickness: 21 }, { id: "front", thickness: 21 }],
+  });
+  assert.ok(!link.isError, link.data);
+  assert.match(link.data.open_in_app, /^https:\/\/cutlist-44l\.pages\.dev\/#p=[\w-]+$/);
+  const shared = await Share.fromHash(new URL(link.data.open_in_app).hash);
+  const c = shared.cabinets[0];
+  assert.deepEqual([c.name, c.doors, c.drawers, c.drawerPos, c.legHeight, c.legMin, c.legMax], ["Szekrény", 3, 2, "bottom", 100, 80, 120]);
+  assert.deepEqual(shared.boards.map((b) => [b.id, b.thickness]), [["carcass", 21], ["front", 21]]);
+  assert.equal(link.data.parts.find((p) => p.name.endsWith("Door")).length, 1597);
+  assert.equal(c.handleTop, 734.5); // (1597 - 128) / 2
+  assert.ok(link.data.warnings.some((w) => /upright divider/.test(w)) && !link.data.warnings.some((w) => /leg range/.test(w)));
+
   const tooMany = await call("cutlist_optimize", { parts: [{ name: "a", length: 100, width: 100, qty: 500 }, { name: "b", length: 100, width: 100, qty: 1 }] });
   assert.ok(tooMany.isError && /limit is 500/.test(tooMany.data), "the piece limit must apply");
   const noBoard = await call("cutlist_optimize", { parts: [{ name: "a", length: 100, width: 100, board: "oak" }] });
@@ -57,6 +73,7 @@ try {
 
   await client.close();
   console.log("Smoke test passed");
+  if (process.env.PRINT_LINK) console.log(link.data.open_in_app);
 } finally {
   if (process.platform === "win32") spawn("taskkill", ["/pid", String(worker.pid), "/t", "/f"]);
   else process.kill(-worker.pid);

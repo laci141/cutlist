@@ -12,6 +12,9 @@ is stored.
 | `cutlist_list_furniture` | furniture types and their default sizes |
 | `cutlist_build_furniture` | parts, hardware, edge banding and cutting plan for furniture |
 
+`cutlist_build_furniture` also returns `open_in_app`: a link that opens the furniture in
+the web app, in 3D and editable. The furniture is in the link itself (`src/share.js`).
+
 ## Test
 
 ```bash

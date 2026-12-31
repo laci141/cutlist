@@ -105,6 +105,7 @@ function createServer(): McpServer {
       title: "Build furniture",
       description:
         "Builds cabinets and furniture from templates: parts, hardware, edge banding and one combined cutting plan. " +
+        "open_in_app is a link that opens exactly this furniture in the web app in 3D, editable, with SketchUp and STL export: always give it to the user as a clickable link, complete and unchanged. " +
         "Sizes are outer sizes in mm; omitted fields use the template defaults (see cutlist_list_furniture). " +
         "For a bed, width and depth are the mattress size and height is the top of the frame. " +
         'Example: units=[{type:"base",width:600},{type:"wall",width:800,doors:2}].',
@@ -122,6 +123,14 @@ function createServer(): McpServer {
               doors: z.number().int().min(0).max(4).optional(),
               drawers: z.number().int().min(0).max(8).optional(),
               leg_height: z.number().min(0).max(300).optional().describe("mm; 0 means no legs"),
+              leg_min: z.number().min(0).max(300).optional().describe("Lowest setting of the adjustable legs, mm"),
+              leg_max: z.number().min(1).max(300).optional().describe("Highest setting of the adjustable legs, mm"),
+              height_includes_legs: z.boolean().optional().describe("true: height is the total with legs; default: carcass only"),
+              drawer_position: z.enum(["top", "bottom"]).optional().describe("Doors and drawers in one unit: drawers above or below the doors (default: above in kitchen floor units, else below)"),
+              drawer_part_height: z.number().min(80).max(3000).optional().describe("Doors and drawers in one unit: height of the whole drawer part, mm (default 200 per drawer)"),
+              handle_type: z.enum(["none", "knob", "bar"]).optional(),
+              handle_position: z.enum(["edge", "middle"]).optional().describe("middle: at half height of each door and drawer front; default: near the edge"),
+              headboard_height: z.number().min(100).max(2000).optional().describe("Beds only, mm from the floor"),
               drawer_system: z.enum(["none", ...(Object.keys(Cutlist.DRAWER_SYSTEMS) as string[])]).optional().describe("Blum drawer system"),
               leg_type: z.enum(Cutlist.LEG_TYPES as [string, ...string[]]).optional().describe("Tables only"),
               bed_storage: z.enum(Cutlist.BED_STORAGE as [string, ...string[]]).optional().describe("Beds only"),
@@ -136,7 +145,7 @@ function createServer(): McpServer {
     },
     async ({ units, boards, kerf, trim, include_layout }) =>
       json(
-        buildFurniture(
+        await buildFurniture(
           units,
           mergeBoards(boards),
           { ...(kerf !== undefined ? { kerf } : {}), ...(trim !== undefined ? { trim } : {}) },
