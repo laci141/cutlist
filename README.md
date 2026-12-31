@@ -32,6 +32,9 @@ https://cutlist-44l.pages.dev/
 - **Edge banding**: totals per board and per part, with an extra trimming allowance and an optional price.
 - **Cost estimate**: price per sheet + edging price.
 - **Excel export (.xlsx)**: one workbook with cut list, sheet layout and hardware. The file is read back after it is built and the row/column counts of every sheet are checked before download (no external library).
+- **Import**: part list from Excel (.xlsx) or CSV, with column recognition (HU, EN, RO, DE), unit choice and preview (`src/import.js`, no external library).
+- **Undo / redo**: `Ctrl+Z`, `Ctrl+Y` or the header buttons, last 50 changes.
+- **Door types**: overlay, inset, sliding (Hettich TopLine L), lift-up (Blum AVENTOS HK top), push to open (Blum TIP-ON); back panel applied or in a groove. See [docs/furniture.md](docs/furniture.md).
 - **Export**: cut list CSV and sheet layout CSV (Excel-friendly: `;` separator, UTF-8 BOM), printable cutting plan, printable part labels, project file (JSON).
 - **3D export**: SketchUp (.skp, 2017 format, millimetres, named components) and STL. Changes made in SketchUp do not come back into the cut list.
 - **Furniture links**: `#p=…` after the address holds the furniture itself (compressed, nothing is stored on a server); the MCP server writes such links.

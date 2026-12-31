@@ -30,6 +30,9 @@
     <symbol id="i-explode" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M9 9h6v6H9zM3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v12M7 10l5 5 5-5M4 15v6h16v-6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M16 4l5 5-5 5M21 9H10a6 6 0 0 0 0 12h5"/></symbol>
     <symbol id="i-export" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v12M7 8l5-5 5 5M4 15v6h16v-6"/></symbol>
   </svg>
 
@@ -76,6 +79,8 @@
         </div>
         <span class="saved-chip" id="savedChip" role="status" aria-live="polite"></span>
         <div class="topbar-actions">
+          <button class="icon-btn" type="button" data-action="undo" disabled aria-label="Undo" data-i18n-aria="undo.undo" title="Undo (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+          <button class="icon-btn" type="button" data-action="redo" disabled aria-label="Redo" data-i18n-aria="undo.redo" title="Redo (Ctrl+Y)"><svg><use href="#i-redo"/></svg></button>
           <button class="btn" type="button" data-action="add-part" title="Add part (N)" data-i18n-title="top.addPartTitle"><svg><use href="#i-plus"/></svg><span class="btn-label" data-i18n="top.part">Part</span></button>
           <button class="btn" type="button" data-action="add-cabinet" title="Add furniture (K)" data-i18n-title="top.addCabinetTitle"><svg><use href="#i-kitchen"/></svg><span class="btn-label" data-i18n="top.cabinet">Cabinet</span></button>
           <button class="btn" type="button" data-action="export" title="Export &amp; print" data-i18n-title="top.exportTitle"><svg><use href="#i-export"/></svg><span class="btn-label" data-i18n="top.export">Export</span></button>
@@ -116,6 +121,7 @@
   <script src="src/version.js"></script>
   <script src="src/i18n.js"></script>
   <script src="src/xlsx.js"></script>
+  <script src="src/import.js"></script>
   <script src="src/lib.js"></script>
   <script src="src/share.js"></script>
   <script src="src/layout.js"></script>
