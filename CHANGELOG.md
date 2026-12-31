@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-31 (4)
+
+### Added
+- Import a part list from Excel (.xlsx) or CSV on the Parts page: columns are recognised in Hungarian, English, Romanian and German and can be changed, with a preview before anything is added.
+- Undo and redo: buttons in the header, Ctrl+Z and Ctrl+Y. The last 50 changes, until the page is closed.
+- Door types: inset doors, sliding doors (Hettich TopLine L) and a lift-up flap (Blum AVENTOS HK top), in the cutting plan, drilling plan, hardware list, 3D view and SketchUp/STL export. The furniture window warns when a cabinet is outside the limits of the fitting.
+- Push to open (Blum TIP-ON): no handles, unsprung hinges, holes in the front edge of the carcass.
+- Back panel in a groove: the panel, shelves, dividers and drawer runners follow the smaller depth; the DXF has GROOVE layers.
+- Minifix 15 cam joints in the drilling plan and hardware list.
+
+### Changed
+- DXF layer names have no dot any more: a depth of 13.5 is written as 13P5.
+- The drilling table shows how far the holes in a board edge are from the inside face.
+
+### Fixed
+- 3D view: shelves stand 20 mm behind the front edge, as in the cutting and drilling plans.
+- Cut labels in the drilling plan and 3D view: parts of one kind but different sizes no longer share a label.
+
 ## 2026-12-31 (3)
 
 ### Added

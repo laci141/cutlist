@@ -28,6 +28,28 @@ drilling plan and hardware.
 - **Metal legs / wooden legs**: 4 bought legs; only the tabletop is cut.
 - **U-frame**: 2 bought metal frames; only the tabletop is cut.
 
+## Door types
+
+Cabinets with drawer fronts, and corner units, always have overlay doors.
+
+- **Overlay**: in front of the carcass, as before.
+- **Inset**: between the sides, one gap all round. With more than two doors the
+  dividers stay. Shelves start 20 mm behind the door.
+- **Sliding** (Hettich TopLine L, doors in front of the top panel): 2 or 3 doors,
+  24 mm overlap, rear door 8 mm in front of the carcass, 12–14 mm between the
+  doors, the front door 2.5 mm higher. One compartment per door. The doors
+  reach 30 mm below the bottom panel, so the cabinet needs legs of at least
+  60 mm, and 20 mm of free space above the top. Limits: width 550–1500 mm,
+  height 2600 mm, 50 kg. Not for kitchen floor units (no full top panel).
+- **Lift-up** (Blum AVENTOS HK top): one flap. Cabinet height 205–600 mm, width up
+  to 1800 mm, inside depth from 261 mm, flap up to 18 kg. The set is chosen by the
+  power factor (cabinet height × weight); weight = 700 kg/m³ (assumption for
+  chipboard), add twice the handle weight.
+
+Sources: Blum catalogue 2024/25 (https://publications.blum.com/2024/catalogue/en/46/,
+/48/, /77/, /192/), Hettich TopLine L planning drawings
+(https://knowledgebank-beats.squareyards.com/wp-content/uploads/2023/12/Topline-L-PPT.pdf).
+
 ## Bed construction
 
 - Width and depth are the **mattress** size; the frame is worked out around it

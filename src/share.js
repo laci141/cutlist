@@ -27,6 +27,7 @@
     heightMode: ["carcass", "total"], drawerPos: ["top", "bottom"], drawerGrain: ["v", "h"],
     drawerSystem: ["none", ...Object.keys(Cutlist.DRAWER_SYSTEMS)], drawerHeight: ["N", "M", "K", "C", "D", "F"],
     handleType: ["none", "knob", "bar"], handleOrient: ["v", "h"], drawerHandleOrient: ["v", "h"], drawerHandleAlign: ["center", "left", "right"],
+    doorType: Cutlist.DOOR_TYPES, opening: ["handle", "push"], backMount: Cutlist.BACK_MOUNTS,
     footType: Cutlist.FOOT_TYPES, legType: Cutlist.LEG_TYPES, bedStorage: Cutlist.BED_STORAGE,
   };
   const FLAGS = ["worktop", "drawerFlow", "hingeGrid"];

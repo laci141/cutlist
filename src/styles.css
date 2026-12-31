@@ -170,6 +170,9 @@ main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
   text-decoration: none;
 }
 .icon-btn { padding: 8px; }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.imp-cols { margin: 14px 0; }
+.imp-cols summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
 .role-head { margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
 .role-row { display: grid; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 0.7fr); gap: 10px; align-items: center; margin-bottom: 8px; }
 .role-lbl { font-size: 13px; }
@@ -536,7 +539,7 @@ tr.group-row td { color: var(--accent); font-weight: 600; background: rgba(56, 1
   body[data-page="view3d"] .topbar { flex-wrap: nowrap; padding: 7px 8px 7px 14px; }
   body[data-page="view3d"] .topbar h1 { font-size: 18px; white-space: nowrap; }
   body[data-page="view3d"] .topbar-actions { flex-wrap: nowrap; }
-  body[data-page="view3d"] .project-name, body[data-page="view3d"] .saved-chip, body[data-page="view3d"] .lang-switch, body[data-page="view3d"] [data-action="add-part"], body[data-page="view3d"] .topbar [data-action="export"] { display: none; }
+  body[data-page="view3d"] .project-name, body[data-page="view3d"] .saved-chip, body[data-page="view3d"] .lang-switch, body[data-page="view3d"] [data-action="add-part"], body[data-page="view3d"] .topbar [data-action="export"], body[data-page="view3d"] .topbar [data-action="redo"] { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

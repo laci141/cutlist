@@ -283,11 +283,12 @@ export function createViewer(container, kitchen, opts = {}) {
     const th = cab.thick;
     const m = (role) => material(cab.boards[role.replace("-h", "")], role);
     const yb = L; // carcass bottom
+    const sliding = cab.doorType === "sliding"; // its guide sits under the front 46 mm of the bottom
     // legs
     if (L > 0) {
       const perSide = Math.max(2, Math.ceil((cab.legCount || (W > 800 ? 6 : 4)) / 2));
       const xs = Array.from({ length: perSide }, (_, k) => 50 + ((W - 100) * k) / (perSide - 1));
-      for (const lx of xs) for (const lz of [60, D - 60]) {
+      for (const lx of xs) for (const lz of [60, D - (sliding ? 90 : 60)]) {
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, L * MM, 18), legMat);
         leg.position.set(lx * MM, (L / 2) * MM, (lz - D) * MM);
         leg.castShadow = true;
@@ -295,7 +296,7 @@ export function createViewer(container, kitchen, opts = {}) {
         g.add(leg);
       }
     }
-    if (cab.plinth > 0 && L > 0) box(g, 0, 0, -60, W, Math.min(cab.plinth, L), 16, m("front-h"), { key: "plinth", copy: 1, dir: [0, -0.6, 1], label: ((cab.labels || {}).plinth || [])[0] || "" });
+    if (cab.plinth > 0 && L > 0) box(g, 0, 0, sliding ? -68 : -60, W, Math.min(cab.plinth, L), 16, m("front-h"), { key: "plinth", copy: 1, dir: [0, -0.6, 1], label: ((cab.labels || {}).plinth || [])[0] || "" });
     const zb = -D; // back face
     const lab = cab.labels || {};
     const tag = (key, copy, dir) => ({ key, copy, dir, label: (lab[key] || [])[copy - 1] || "" });
@@ -311,14 +312,17 @@ export function createViewer(container, kitchen, opts = {}) {
       box(g, th.sideL, yb + H - th.top, zb, iw, th.top, D, m("top"), tag("top", 1, [0, 1, 0]));
     }
     const loose = cab.shelves;
+    // shelves and dividers end at the back panel; shelves start behind the front edge (or an inset door)
+    const zi = -cab.back.usable;
+    const shelfD = cab.back.usable - cab.shelfFront;
     const fl = cab.front; // doors and drawers from the shared front layout
     const zLow = H - fl.doorZoneBottom; // door part of the carcass, from its bottom
     const zHigh = H - fl.doorZoneTop;
     // the divider between doors and drawers is the fixed shelf of a tall unit
-    if (fl.split) box(g, th.sideL, yb + H - fl.divider - th.shelf / 2, zb + 20, iw, th.shelf, D - 20, m("shelf"), tag("fixedShelf", 1, [0, 0, 1.2]));
+    if (fl.split) box(g, th.sideL, yb + H - fl.divider - th.shelf / 2, zi, iw, th.shelf, shelfD, m("shelf"), tag("fixedShelf", 1, [0, 0, 1.2]));
     const { dividers, bays } = globalThis.Cutlist.compartments(cab, th.sideL, th.sideR, th.bottom);
     const span = globalThis.Cutlist.dividerSpan(fl, H, th.top, th.bottom, th.shelf);
-    dividers.forEach((x, k) => box(g, x, yb + H - span.bottom, zb, th.bottom, span.bottom - span.top, D, m("bottom"), tag("divider", k + 1, [0, 0, 0.8])));
+    dividers.forEach((x, k) => box(g, x, yb + H - span.bottom, zi, th.bottom, span.bottom - span.top, cab.back.usable, m("bottom"), tag("divider", k + 1, [0, 0, 0.8])));
     const shelves = loose + ((cab.type === "tall" && !fl.split) || cab.type === "wardrobe" ? 1 : 0);
     let looseNo = 0;
     let fixedNo = fl.split ? 1 : 0;
@@ -328,9 +332,11 @@ export function createViewer(container, kitchen, opts = {}) {
       const fixed = (cab.type === "tall" && !fl.split && i === Math.ceil(shelves / 2)) || (cab.type === "wardrobe" && i === shelves);
       if (!fixed) looseNo += 1;
       if (fixed) fixedNo += 1;
-      box(g, bay.x + 1, ys, zb + 20, bay.w - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", fixedNo, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
+      box(g, bay.x + 1, ys, zi, bay.w - 2, th.shelf, shelfD, m("shelf"), fixed ? tag("fixedShelf", fixedNo, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
     }
-    box(g, 2, yb + 2, zb - th.back, W - 4, H - 4, th.back, m("back"), tag("back", 1, [0, 0, -1]));
+    const gr = cab.back;
+    if (gr.groove) box(g, th.sideL - gr.depth + 1, yb + th.bottom - gr.depth + 1, zb + gr.inset, iw + 2 * gr.depth - 2, H - th.top - th.bottom + 2 * gr.depth - 2, th.back, m("back"), tag("back", 1, [0, 0, -1]));
+    else box(g, 2, yb + 2, zb - th.back, W - 4, H - 4, th.back, m("back"), tag("back", 1, [0, 0, -1]));
     if (cab.type === "wardrobe" && cab.rails > 0) {
       const wide = bays.reduce((a, b) => (b.w > a.w ? b : a));
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, (wide.w - 2) * MM, 20), steel);
@@ -347,28 +353,42 @@ export function createViewer(container, kitchen, opts = {}) {
     const corner = cab.type === "cornerL" || cab.type === "cornerBlind";
     const blind = cab.type === "cornerBlind" ? cab.blind || D + 40 : cab.type === "cornerL" ? D : 0;
     if (cab.type === "cornerBlind") box(g, W - blind + gap / 2, yb + gap / 2, 1, blind - gap, H - gap, tf, m("body"));
-    const nDoors = corner ? 1 : cab.doors;
+    const fronts = corner ? [{ x: gap / 2, y: fl.doorTop, w: W - blind - gap, h: fl.doorH, z: 0 }] : cab.fronts;
+    const nDoors = fronts.length;
     if (nDoors > 0) {
-      const dw = corner ? W - blind - gap : (W - gap * nDoors) / nDoors;
       for (let i = 0; i < nDoors; i++) {
-        const left = corner || globalThis.Cutlist.hingeLeft(i, nDoors);
-        const xd = gap / 2 + i * (dw + gap);
+        const { x: xd, w: dw, h: dh } = fronts[i];
+        const doorTop = yb + H - fronts[i].y;
+        const z = fronts[i].z || 1;
         const pivot = new THREE.Group();
-        pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
         g.add(pivot);
-        box(pivot, left ? 0 : -dw, yb + H - fl.doorTop - fl.doorH, 1, dw, fl.doorH, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
+        if (sliding) {
+          box(pivot, xd, doorTop - dh, z, dw, dh, tf, m("front"), tag("door", i + 1, [0, 0, 1 + (fronts[i].front ? 0.5 : 0)]));
+          // the front door slides over its left neighbour
+          if (fronts[i].front) animated.push({ kind: "drawer", axis: "x", obj: pivot, target: (fronts[i - 1].x - xd) * MM, value: 0 });
+          continue;
+        }
+        if (cab.doorType === "lift") {
+          pivot.position.set(xd * MM, doorTop * MM, 0);
+          box(pivot, 0, -dh, z, dw, dh, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
+          handle(pivot, cab.handleType, cab.handleSpacing, dw / 2, -dh + Math.max(15, cab.handleTop), z + tf, false);
+          animated.push({ kind: "lift", obj: pivot, target: -DOOR_OPEN, value: 0 });
+          continue;
+        }
+        const left = corner || globalThis.Cutlist.hingeLeft(i, nDoors);
+        pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
+        box(pivot, left ? 0 : -dw, doorTop - dh, z, dw, dh, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
         // handle centre from the first hole (from top; wall units from bottom) and the side distance
-        const hp = handlePos(cab, fl.doorH);
-        const doorTop = yb + H - fl.doorTop;
-        const hy = cab.type === "wall" ? doorTop - fl.doorH + hp.along : doorTop - hp.along;
+        const hp = handlePos(cab, dh);
+        const hy = cab.type === "wall" ? doorTop - dh + hp.along : doorTop - hp.along;
         const hx = hp.across;
-        handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - hx : -dw + hx, hy, 1 + tf, hp.vertical);
+        handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - hx : -dw + hx, hy, z + tf, hp.vertical);
         animated.push({ kind: "door", obj: pivot, target: left ? -DOOR_OPEN : DOOR_OPEN, value: 0 });
       }
     }
     if (cab.drawers > 0) {
       const fh = fl.drawerH;
-      const nl = Math.min(cab.nl || D - 10, D - 10);
+      const nl = Math.min(cab.nl || D - 10, cab.back.usable - 10);
       const flowShift = cab.drawerFlow && cab.drawerGrain === "v" && cab.drawers > 1 ? ((panelNo++) * 0.381966) % 1 : null;
       for (let i = 0; i < cab.drawers; i++) {
         const dg = new THREE.Group();
@@ -730,6 +750,7 @@ export function createViewer(container, kitchen, opts = {}) {
     for (const a of animated) {
       const k = ease(THREE.MathUtils.clamp((openT - (a.delay || 0)) / (1 - (a.delay || 0)), 0, 1));
       if (a.kind === "door") a.obj.rotation.y = a.target * k;
+      else if (a.kind === "lift") a.obj.rotation.x = a.target * k;
       else a.obj.position[a.axis || "z"] = a.target * k;
     }
     if (camAnim) {
