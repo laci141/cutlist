@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31
+
+### Added
+- MCP server (`mcp/`): AI assistants can plan cuts and build furniture with the same library as the app.
+
 ## 2026-12-25
 
 ### Fixed

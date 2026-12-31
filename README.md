@@ -38,6 +38,10 @@ https://cutlist-44l.pages.dev/
 - **UI**: collapsible sidebar (`[`), drop-down modal windows, keyboard shortcuts (`N` part, `K` cabinet, `1`–`6` views, `?` help), glass-panel design for desktop and mobile.
 - Handles and legs: chips with an expandable panel (hole positions, adjustable legs, plinth), project defaults plus per-cabinet override — see [docs/fittings.md](docs/fittings.md)
 
+## MCP server
+
+AI assistants can use the optimizer and the furniture templates through the MCP server in [mcp/](mcp/README.md).
+
 ## Cabinet assumptions
 
 | Item | Default |
