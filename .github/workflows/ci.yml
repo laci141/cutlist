@@ -37,6 +37,20 @@ jobs:
           fi
           echo "v$V is new"
 
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run smoke
+
   # main only: waits until Cloudflare Pages serves this version, then tags it and writes the release notes
   release:
     needs: test
