@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-31 (3)
+
+### Added
+- More than two doors: the cabinet gets upright dividers for the hinges, in the cutting plan, drilling plan, 3D view and SketchUp/STL export. Shelves are cut per compartment, and the hardware list counts the half overlay hinges.
+- Carcass joints in the drilling plan: Confirmat screws 7 × 50 or dowels 8 × 30, off by default. The hardware list counts them.
+- Cut sizes without the edge band, for shops that glue the band on without pre-milling. Off by default.
+
+### Changed
+- With three or five doors the last door hangs on the right side. Open such saved cabinets and check them before cutting.
+
+### Fixed
+- DXF: tall parts no longer lie over the row above, every part is one closed outline, the layers are listed in the file, and accented names are written without accents. The file name ends in "-mm" because this DXF version has no field for units.
+- Drilling plan: the plates of a third door were on the left side of the cabinet.
+
 ## 2026-12-31 (2)
 
 ### Added

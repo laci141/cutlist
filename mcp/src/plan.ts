@@ -180,8 +180,8 @@ export async function buildFurniture(units: Unit[], boards: Board[], settings: S
       if (box.warnings.includes("noNL")) warnings.push(`${cab.name}: too shallow for any drawer runner length, no drawer boxes generated.`);
       if (box.warnings.includes("noBackHeight")) warnings.push(`${cab.name}: unknown drawer back height, no drawer backs generated.`);
     }
-    if (Cutlist.doorCount(cab) > 2) {
-      warnings.push(`${cab.name}: with more than two doors the inner doors need an upright divider panel for their hinges. It is NOT in the parts list; plan it separately.`);
+    if (Cutlist.halfOverlayDoors(cab).length) {
+      warnings.push(`${cab.name}: an upright divider is included in the parts list. The doors hinged on it need half overlay hinges (hingesHalf).`);
     }
     if (Cutlist.legOutOfRange(cab)) warnings.push(`${cab.name}: leg height is outside the adjustable leg range.`);
     if (cab.type === "bed" && cab.bedStorage !== "none") {

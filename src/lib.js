@@ -29,6 +29,21 @@
   const SPLITS = ["shorterLeftover", "longerLeftover", "horizontal", "vertical"];
 
   /** Expands {qty} parts into single instances with stable ids. */
+  /**
+   * Size on the saw of a part whose edge band is glued on without pre-milling:
+   * the finished size minus the band on each banded edge. L1/L2 are the long
+   * edges (they take from the width), W1/W2 the short ones (from the length).
+   */
+  function cutSize(part, bandThickness) {
+    const t = Math.max(0, Number(bandThickness) || 0);
+    const e = part.edges || {};
+    const r = (v) => Math.round(v * 10) / 10;
+    return {
+      length: r(Number(part.length) - t * ((e.W1 ? 1 : 0) + (e.W2 ? 1 : 0))),
+      width: r(Number(part.width) - t * ((e.L1 ? 1 : 0) + (e.L2 ? 1 : 0))),
+    };
+  }
+
   function expandParts(parts) {
     const out = [];
     for (const p of parts) {
@@ -453,6 +468,49 @@
   }
 
   /**
+   * Hinge side of door i (0 = leftmost). Doors come in pairs; a single door at
+   * the end of three or more hangs on the right side of the carcass.
+   */
+  function hingeLeft(i, doors) {
+    if (doors > 2 && doors % 2 === 1 && i === doors - 1) return false;
+    return i % 2 === 0;
+  }
+
+  /**
+   * Compartments behind the doors. More than two doors need upright panels:
+   * one behind every second door gap. Returns the left edge of each divider and
+   * the inside x and width of each compartment, mm from the left of the carcass.
+   */
+  function compartments(cab, tLeft, tRight, tDivider) {
+    const W = Number(cab.width) || 0;
+    const doors = doorCount(cab);
+    const plain = doors <= 2 || cab.type === "cornerL" || cab.type === "cornerBlind" || cab.type === "bed" || TABLE_TYPES.includes(cab.type);
+    const dividers = [];
+    if (!plain) for (let k = 2; k < doors; k += 2) dividers.push((k * W) / doors - tDivider / 2);
+    const edges = [tLeft, ...dividers.flatMap((x) => [x, x + tDivider]), W - tRight];
+    const bays = [];
+    for (let i = 0; i < edges.length; i += 2) bays.push({ x: edges[i], w: edges[i + 1] - edges[i] });
+    return { dividers, bays };
+  }
+
+  /** Doors hinged on a divider: they share its edge with the next door, so they need half overlay hinges. */
+  function halfOverlayDoors(cab) {
+    const doors = doorCount(cab);
+    if (!compartments(cab, 0, 0, 0).dividers.length) return [];
+    return Array.from({ length: doors }, (_, i) => i).filter((i) => (hingeLeft(i, doors) ? i > 0 : i < doors - 1));
+  }
+
+  /**
+   * Height of the dividers, mm from the top of the carcass: between top and
+   * bottom, and only the door part when drawers share the front.
+   */
+  function dividerSpan(fl, height, tTop, tBottom, tShelf) {
+    const top = fl.doorZoneTop > 0 ? fl.doorZoneTop + tShelf / 2 : tTop;
+    const bottom = fl.doorZoneBottom < height ? fl.doorZoneBottom - tShelf / 2 : height - tBottom;
+    return { top, bottom };
+  }
+
+  /**
    * Rule-of-thumb hinge count by door height for ~600 mm wide doors
    * (interpolated from hinge maker charts; heavy doors need more).
    */
@@ -551,6 +609,9 @@
     const handleType = cab.handleType || "none";
     const holesPerHandle = handleType === "bar" ? 2 : handleType === "knob" ? 1 : 0;
     const handles = holesPerHandle ? fronts : 0;
+    const t = Number(settings.carcassThickness) || 18;
+    const { bays } = compartments(cab, t, t, t);
+    const perDoor = hingesPerDoor(frontLayout(cab, settings).doorH);
     return {
       legs: legCount,
       legHeight: legs,
@@ -559,7 +620,8 @@
       legMax: adjustable ? Number(cab.legMax) || 0 : 0,
       legLoad: legCount ? Number(cab.legLoad) || 0 : 0,
       plinthLength: footType === "plinth" ? W : 0,
-      hinges: doors * hingesPerDoor(frontLayout(cab, settings).doorH),
+      hinges: doors * perDoor,
+      hingesHalf: halfOverlayDoors(cab).length * perDoor,
       handles,
       handleType,
       handleSpacing: handleType === "bar" ? Number(cab.handleSpacing) || 128 : 0,
@@ -567,10 +629,15 @@
       runnerPairs: drawers,
       drawerSystem: drawers && cab.drawerSystem && cab.drawerSystem !== "none" ? cab.drawerSystem : "",
       drawerHeight: cab.drawerHeight || "",
-      shelfPins: TABLE_TYPES.includes(cab.type) ? 0 : 4 * (Number(cab.shelves) || 0),
+      // every compartment has its own shelves
+      shelfPins: TABLE_TYPES.includes(cab.type) ? 0 : 4 * (Number(cab.shelves) || 0) * bays.length,
+      // screws or dowels of the carcass joints: one per hole in a board face
+      connectors: JOINTS[settings.joint] ? drillPlan(cab, settings, []).parts.reduce((s, p) => s + p.holes.filter((q) => q.kind === "joint").length, 0) : 0,
+      connectorType: JOINTS[settings.joint] ? settings.joint : "",
       // wardrobe hanging rails (inner width − 2 mm), bought table legs / U-frames
       rails: cab.type === "wardrobe" ? Math.max(0, Number(cab.rails) || 0) : 0,
-      railLength: cab.type === "wardrobe" ? Math.max(0, W - 2 * (Number(settings.carcassThickness) || 18) - 2) : 0,
+      // with dividers the rails go into the widest compartment
+      railLength: cab.type === "wardrobe" ? Math.max(0, Math.max(...bays.map((b) => b.w)) - 2) : 0,
       tableLegs: TABLE_TYPES.includes(cab.type) && (cab.legType === "metal" || cab.legType === "wood") ? 4 : 0,
       // bed: one connector set per corner, bought feet under the centre beam, slatted bases
       bedFittings: bed ? 4 : 0,
@@ -589,7 +656,7 @@
 
   // stable keys for translating generated part names in the UI
   const PART_KEYS = {
-    Side: "side", "Left side": "sideL", "Right side": "sideR", Worktop: "worktop", Bottom: "bottom", "Top rail": "topRail", Top: "top",
+    Side: "side", "Left side": "sideL", "Right side": "sideR", Worktop: "worktop", Bottom: "bottom", "Top rail": "topRail", Top: "top", Divider: "divider",
     "Fixed shelf": "fixedShelf", Shelf: "shelf", Back: "back", Door: "door",
     "Drawer front": "drawerFront", "Drawer bottom": "drawerBottom", "Drawer back": "drawerBack",
     "Blind panel": "blindPanel", "Bottom (leg)": "bottomLeg", "Top rail (leg)": "topRailLeg", "Shelf (leg)": "shelfLeg", "Back (leg)": "backLeg",
@@ -691,9 +758,24 @@
       add("Top", inner, D, 1, "top", BAND_FRONT, true);
     }
     const front = frontLayout(cab, settings);
-    add("Fixed shelf", inner, D - 20, fixedShelfCount(cab, front.split), "shelf", BAND_FRONT, true);
+    const { dividers, bays } = compartments(cab, thick(mat.sideL), thick(mat.sideR), thick(mat.bottom));
+    const span = dividerSpan(front, H, thick(mat.top), thick(mat.bottom), thick(mat.shelf));
+    add("Divider", span.bottom - span.top, D, dividers.length, "bottom", BAND_FRONT, true);
+    // equal compartments share one line in the parts list
+    const widths = [];
+    for (const { w } of bays) {
+      const last = widths[widths.length - 1];
+      if (last && Math.abs(last.w - w) < 0.05) last.n += 1;
+      else widths.push({ w, n: 1 });
+    }
+    // the shelf between doors and drawers spans the carcass, the others one compartment each
+    let fixed = fixedShelfCount(cab, front.split);
+    if (dividers.length) {
+      if (front.split) { add("Fixed shelf", inner, D - 20, 1, "shelf", BAND_FRONT, true); fixed -= 1; }
+      for (const { w, n } of widths) add("Fixed shelf", w, D - 20, fixed * n, "shelf", BAND_FRONT, true);
+    } else add("Fixed shelf", inner, D - 20, fixed, "shelf", BAND_FRONT, true);
     // loose shelves: 2 mm play, set back 20 mm from the front edge
-    add("Shelf", inner - 2, D - 20, Number(cab.shelves) || 0, "shelf", BAND_FRONT, true);
+    for (const { w, n } of widths) add("Shelf", w - 2, D - 20, (Number(cab.shelves) || 0) * n, "shelf", BAND_FRONT, true);
     add("Back", W - 4, H - 4, 1, "back", BAND_NONE, false);
 
     const doors = Number(cab.doors) || 0;
@@ -836,6 +918,23 @@
     return best || [];
   }
 
+  /**
+   * Carcass joints (settings.joint), a board edge against a board face.
+   * confirmat 7 × 50: Ø7 through the face board, Ø5 pilot in the edge for the rest of the screw + 2 mm.
+   * dowel 8 × 30: 12 mm in the face, 18 mm + 2 mm for glue in the edge.
+   */
+  const JOINTS = {
+    confirmat: { face: () => ({ d: 7, through: true }), edge: (t) => ({ d: 5, depth: Math.round(50 - t + 2) }) },
+    dowel: { face: () => ({ d: 8, depth: 12 }), edge: () => ({ d: 8, depth: 20 }) },
+  };
+
+  /** Joint positions along a board edge: 37 mm from both ends, at most 240 mm apart; narrow rails 25 mm from the ends. */
+  function jointPositions(len) {
+    const inset = len >= 150 ? 37 : 25;
+    const n = Math.max(1, Math.ceil((len - 2 * inset) / 240));
+    return Array.from({ length: n + 1 }, (_, i) => Math.round((inset + ((len - 2 * inset) * i) / n) * 10) / 10);
+  }
+
   /** Least centre distance of a shelf pin and a hinge plate hole (Ø5 both): 5 mm of board stays between them. */
   const PIN_PLATE_MIN = 10;
 
@@ -945,6 +1044,23 @@
     const doorW = cab.type === "cornerBlind" ? W - (Number(cab.blind) || D + 40) - gap : cab.type === "cornerL" ? W - D - gap : doors ? (W - gap * doors) / doors : 0;
     const hingeCount = hingesPerDoor(doorH);
     const hy = hingePositions(doorH, hingeCount, d.hingeOffset, Boolean(cab.hingeGrid));
+    // one face of a side or divider per side of each compartment
+    const { dividers, bays } = compartments(cab, thick(mat.sideL), thick(mat.sideR), thick(mat.bottom));
+    const span = dividerSpan(fl, H, tbTop, tbBottom, thick(mat.shelf));
+    const dividerFaces = dividers.map((_, i) => {
+      const face = (key, name, mirror) => ({ key, copy: i + 1, name, w: D, h: Math.round((span.bottom - span.top) * 10) / 10, holes: [], mirror });
+      // seen from the compartment: its left face has the front edge on the right, like the right side
+      return { left: face("dividerL", "Divider, left face", true), right: face("dividerR", "Divider, right face", false) };
+    });
+    const faces = bays.map((_, b) => ({
+      left: b === 0 ? sideL : dividerFaces[b - 1].right,
+      right: b === bays.length - 1 ? sideR : dividerFaces[b].left,
+    }));
+    const bayOf = (i) => (bays.length > 1 ? Math.floor(i / 2) : 0);
+    const hinged = new Set();
+    for (let i = 0; i < doors; i++) hinged.add(faces[bayOf(i)][hingeLeft(i, doors) ? "left" : "right"]);
+    // y of a hole on a face, from the top of that board
+    const yOn = (face, y) => (face === sideL || face === sideR ? y : Math.round((y - span.top) * 10) / 10);
     const plateYs = doors > 0 ? hy.flatMap((y) => [y + fl.doorTop - 16, y + fl.doorTop + 16]) : [];
 
     // shelf pins: System 32 rows, 37 mm from front and back, Ø5 × 13
@@ -959,16 +1075,16 @@
         const near = Math.min(Infinity, ...plateYs.map((q) => Math.abs(q - y)));
         // too close to a plate hole: no shelf can sit at this height, so leave out all its pins on both sides
         if (near > 0.05 && near < PIN_PLATE_MIN) continue;
-        for (const side of [sideL, sideR]) {
+        for (const side of faces.flatMap((f) => [f.left, f.right])) {
           // shared hole: the plate brings it, do not drill it twice
-          const plated = near <= 0.05 && (side === sideL || doors > 1);
-          if (!plated) side.holes.push({ kind: "pin", x: 37, y, d: 5, depth: 13 });
-          side.holes.push({ kind: "pin", x: D - 37, y, d: 5, depth: 13 });
+          const plated = near <= 0.05 && hinged.has(side);
+          if (!plated) side.holes.push({ kind: "pin", x: 37, y: yOn(side, y), d: 5, depth: 13 });
+          side.holes.push({ kind: "pin", x: D - 37, y: yOn(side, y), d: 5, depth: 13 });
         }
       }
     }
     for (let i = 0; i < doors; i++) {
-      const left = doors === 1 || i % 2 === 0; // hinge on the left for odd doors
+      const left = hingeLeft(i, doors);
       const door = { key: "door", copy: i + 1, name: "Door", w: doorW, h: doorH, holes: [] };
       const cx = d.hingeBoring + 17.5;
       for (const y of hy) door.holes.push({ kind: "cup", x: left ? cx : doorW - cx, y, d: 35, depth: 13 });
@@ -976,11 +1092,10 @@
       // built as seen from the front; the plan shows the inside face, so mirror x
       for (const q of door.holes) q.x = Math.round((doorW - q.x) * 10) / 10;
       parts.push(door);
-      const side = left ? sideL : sideR;
-      const yOnSide = fl.doorTop;
+      const side = faces[bayOf(i)][left ? "left" : "right"];
       for (const y of hy) {
-        side.holes.push({ kind: "plate", x: 37, y: y + yOnSide - 16, d: 5, depth: 13 });
-        side.holes.push({ kind: "plate", x: 37, y: y + yOnSide + 16, d: 5, depth: 13 });
+        side.holes.push({ kind: "plate", x: 37, y: yOn(side, y + fl.doorTop - 16), d: 5, depth: 13 });
+        side.holes.push({ kind: "plate", x: 37, y: yOn(side, y + fl.doorTop + 16), d: 5, depth: 13 });
       }
     }
 
@@ -1000,8 +1115,60 @@
       }
     }
 
-    parts.unshift(sideL, sideR);
+    // holes that meet from both faces of a divider would collide: drill them once, through
+    for (const { left, right } of dividerFaces) {
+      right.holes = right.holes.filter((q) => {
+        const twin = left.holes.find((p) => Math.abs(p.x - q.x) < 0.05 && Math.abs(p.y - q.y) < 0.05);
+        if (!twin) return true;
+        if (q.kind === "plate") twin.kind = "plate";
+        twin.through = true;
+        delete twin.depth;
+        return false;
+      });
+    }
+    parts.unshift(sideL, sideR, ...dividerFaces.flatMap((f) => [f.left, f.right]), ...carcassJoints());
     return { parts: parts.filter((p) => p.holes.length), settings: d };
+
+    /**
+     * Holes that hold the carcass together: bottom, top (or rails) and the shelf
+     * between doors and drawers to the sides, dividers to the boards above and
+     * below. Returns the extra boards; adds the face holes to the sides.
+     * The other fixed shelves are not included: their height is free.
+     */
+    function carcassJoints() {
+      const joint = JOINTS[settings.joint];
+      if (!joint || cab.type === "cornerL" || cab.type === "bed" || TABLE_TYPES.includes(cab.type)) return [];
+      const inner = W - thick(mat.sideL) - thick(mat.sideR);
+      const r = (v) => Math.round(v * 10) / 10;
+      const board = (key, copy, front, depth, y, mirror) => ({ key, copy, name: key, w: depth, h: r(inner), holes: [], mirror, front, y });
+      const floor = FLOOR_TYPES.includes(cab.type);
+      const bottom = board("bottom", undefined, 0, D, H - tbBottom / 2, false);
+      // front: distance of the board's front edge from the carcass front
+      const tops = floor ? [board("topRail", 1, 0, 100, tbTop / 2, true), board("topRail", 2, D - 100, 100, tbTop / 2, true)] : [board("top", undefined, 0, D, tbTop / 2, true)];
+      const mid = fl.split ? [board("fixedShelf", 1, 20, D - 20, fl.divider, fl.onTop)] : [];
+      const boards = [bottom, ...tops, ...mid];
+      for (const b of boards) {
+        for (const x of jointPositions(b.w)) {
+          for (const [side, y, t] of [[sideL, 0, thick(mat.sideL)], [sideR, b.h, thick(mat.sideR)]]) {
+            side.holes.push({ kind: "joint", x: r(b.front + x), y: r(b.y), ...joint.face(t) });
+            b.holes.push({ kind: "edge", x, y, ...joint.edge(t) });
+          }
+        }
+      }
+      // dividers stand between the shelf (or top) and the bottom (or shelf)
+      const above = fl.split && fl.onTop ? mid : tops;
+      const below = fl.split && !fl.onTop ? mid : [bottom];
+      dividers.forEach((dx, i) => {
+        const div = dividerFaces[i].left;
+        const at = r(dx + thick(mat.bottom) / 2 - thick(mat.sideL));
+        for (const [list, y] of [[above, 0], [below, div.h]]) for (const b of list) for (const x of jointPositions(b.w)) {
+          const t = b.key === "bottom" ? tbBottom : b.key === "fixedShelf" ? thick(mat.shelf) : tbTop;
+          b.holes.push({ kind: "joint", x, y: at, ...joint.face(t) });
+          div.holes.push({ kind: "edge", x: r(b.front + x), y, ...joint.edge(t) });
+        }
+      });
+      return boards.map(({ front, y, ...b }) => b);
+    }
 
     function addHandle(part, c, set, onLeft, door) {
       const type = c.handleType || "none";
@@ -1030,29 +1197,54 @@
     }
   }
 
-  /** Minimal DXF (R12, mm): outlines + holes per part on layers by hole type. */
+  /** Plain ASCII for DXF R12 text: ő -> o, ț -> t; anything else unknown becomes "_". */
+  const dxfText = (v) => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[·–—]/g, "-").replace(/[^\x20-\x7e]/g, "_");
+
+  /**
+   * DXF (R12, 1 unit = 1 mm): every part as one closed outline, holes as circles on
+   * one layer per hole type and depth. Holes in the board edge are lines along the drill
+   * axis on EDGE_ layers: never mill them from the face. Parts stand in one row per
+   * cabinet; the row height follows the tallest part.
+   */
   function drillDxf(cabinets) {
-    const L = ["0", "SECTION", "2", "ENTITIES"];
-    const line = (x1, y1, x2, y2, layer) => L.push("0", "LINE", "8", layer, "10", x1, "20", y1, "11", x2, "21", y2);
-    const layerOf = (h) => (h.through ? `HANDLE_D${h.d}_THROUGH` : `${h.kind.toUpperCase()}_D${h.d}_${h.depth}`);
-    let ox = 0;
+    const layerOf = (h) => `${h.kind.toUpperCase()}_D${h.d}_${h.through ? "THROUGH" : h.depth}`;
+    const COLOR = { OUTLINE: 7, LABEL: 8, CUP: 30, PLATE: 4, PIN: 3, HANDLE: 1, RUNNER: 6, JOINT: 2, EDGE: 5 };
+    const layers = new Set(["OUTLINE", "LABEL"]);
+    const E = [];
+    const n = (v) => String(+Number(v).toFixed(2));
     let oy = 0;
     for (const { name, plan } of cabinets) {
+      if (!plan.parts.length) continue;
+      let ox = 0;
+      const rowH = Math.max(...plan.parts.map((p) => p.h));
+      oy -= rowH; // rows go down, parts stand on the row's lower line
       for (const p of plan.parts) {
-        // DXF y grows upwards: flip so the drawing reads like the screen
-        line(ox, oy, ox + p.w, oy, "OUTLINE");
-        line(ox + p.w, oy, ox + p.w, oy + p.h, "OUTLINE");
-        line(ox + p.w, oy + p.h, ox, oy + p.h, "OUTLINE");
-        line(ox, oy + p.h, ox, oy, "OUTLINE");
-        L.push("0", "TEXT", "8", "LABEL", "10", ox, "20", oy + p.h + 20, "40", 18, "1", `${name} - ${p.label || p.name}${p.key === "sideL" ? " (front edge left)" : p.key === "sideR" ? " (front edge right)" : ""}`);
-        for (const h of p.holes) L.push("0", "CIRCLE", "8", layerOf(h), "10", +(ox + (p.mirror ? p.w - h.x : h.x)).toFixed(2), "20", +(oy + p.h - h.y).toFixed(2), "40", h.d / 2);
+        E.push("0", "POLYLINE", "8", "OUTLINE", "66", "1", "10", "0", "20", "0", "30", "0", "70", "1");
+        for (const [x, y] of [[0, 0], [p.w, 0], [p.w, p.h], [0, p.h]]) E.push("0", "VERTEX", "8", "OUTLINE", "10", n(ox + x), "20", n(oy + y), "30", "0");
+        E.push("0", "SEQEND", "8", "OUTLINE");
+        const edge = p.key === "door" || p.key === "drawerFront" ? "" : p.mirror ? " (front edge right)" : " (front edge left)";
+        const label = dxfText(`${name} - ${p.label || p.name}${edge} - mm`);
+        // the text fits over its own part
+        const size = Math.max(4, Math.min(18, (p.w + 80) / (label.length * 0.9)));
+        E.push("0", "TEXT", "8", "LABEL", "10", n(ox), "20", n(oy + p.h + 20), "30", "0", "40", n(size), "1", label);
+        for (const h of p.holes) {
+          const layer = layerOf(h);
+          layers.add(layer);
+          const x = ox + (p.mirror ? p.w - h.x : h.x);
+          const y = oy + p.h - h.y; // DXF y grows upwards: flip so the drawing reads like the screen
+          if (h.kind === "edge") E.push("0", "LINE", "8", layer, "10", n(x), "20", n(y), "30", "0", "11", n(x), "21", n(h.y > p.h / 2 ? y + h.depth : y - h.depth), "31", "0");
+          else E.push("0", "CIRCLE", "8", layer, "10", n(x), "20", n(y), "30", "0", "40", n(h.d / 2));
+        }
         ox += p.w + 100;
       }
-      ox = 0;
-      oy -= 1200;
+      oy -= 200;
     }
-    L.push("0", "ENDSEC", "0", "EOF");
-    return L.join("\r\n");
+    const H = ["999", "cutlist drilling plan, units: millimetres", "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "0", "ENDSEC"];
+    H.push("0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LTYPE", "70", "1", "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3", "Solid line", "72", "65", "73", "0", "40", "0", "0", "ENDTAB");
+    H.push("0", "TABLE", "2", "LAYER", "70", String(layers.size));
+    for (const l of layers) H.push("0", "LAYER", "2", l, "70", "0", "62", String(COLOR[l.split("_")[0]] || 7), "6", "CONTINUOUS");
+    H.push("0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES");
+    return [...H, ...E, "0", "ENDSEC", "0", "EOF", ""].join("\r\n");
   }
 
   return {
@@ -1061,14 +1253,20 @@
     doorCount,
     frontLayout,
     fixedShelfCount,
+    hingeLeft,
+    compartments,
+    halfOverlayDoors,
+    dividerSpan,
     drawerHandleHoles,
     drillPlan,
     drillDxf,
+    jointPositions,
     hingePositions,
     runnerScrews,
     optimize,
     boardTrim,
     expandParts,
+    cutSize,
     edgeLength,
     cabinetParts,
     CATEGORIES,

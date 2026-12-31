@@ -316,20 +316,26 @@ export function createViewer(container, kitchen, opts = {}) {
     const zHigh = H - fl.doorZoneTop;
     // the divider between doors and drawers is the fixed shelf of a tall unit
     if (fl.split) box(g, th.sideL, yb + H - fl.divider - th.shelf / 2, zb + 20, iw, th.shelf, D - 20, m("shelf"), tag("fixedShelf", 1, [0, 0, 1.2]));
+    const { dividers, bays } = globalThis.Cutlist.compartments(cab, th.sideL, th.sideR, th.bottom);
+    const span = globalThis.Cutlist.dividerSpan(fl, H, th.top, th.bottom, th.shelf);
+    dividers.forEach((x, k) => box(g, x, yb + H - span.bottom, zb, th.bottom, span.bottom - span.top, D, m("bottom"), tag("divider", k + 1, [0, 0, 0.8])));
     const shelves = loose + ((cab.type === "tall" && !fl.split) || cab.type === "wardrobe" ? 1 : 0);
     let looseNo = 0;
-    for (let i = 1; i <= shelves; i++) {
+    let fixedNo = fl.split ? 1 : 0;
+    for (const bay of bays) for (let i = 1; i <= shelves; i++) {
       // wardrobe: hat shelf 350 mm below the top, loose shelves spread below it
       const ys = cab.type === "wardrobe" ? (i === shelves ? yb + zHigh - 350 : yb + zLow + ((zHigh - zLow - 350) * i) / shelves) : yb + zLow + ((zHigh - zLow) * i) / (shelves + 1);
       const fixed = (cab.type === "tall" && !fl.split && i === Math.ceil(shelves / 2)) || (cab.type === "wardrobe" && i === shelves);
       if (!fixed) looseNo += 1;
-      box(g, th.sideL + 1, ys, zb + 20, iw - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", fl.split ? 2 : 1, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
+      if (fixed) fixedNo += 1;
+      box(g, bay.x + 1, ys, zb + 20, bay.w - 2, th.shelf, D - 20, m("shelf"), fixed ? tag("fixedShelf", fixedNo, [0, 0, 1.2]) : tag("shelf", looseNo, [0, 0, 1.2]));
     }
     box(g, 2, yb + 2, zb - th.back, W - 4, H - 4, th.back, m("back"), tag("back", 1, [0, 0, -1]));
     if (cab.type === "wardrobe" && cab.rails > 0) {
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, (iw - 2) * MM, 20), steel);
+      const wide = bays.reduce((a, b) => (b.w > a.w ? b : a));
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, (wide.w - 2) * MM, 20), steel);
       rod.rotation.z = Math.PI / 2;
-      rod.position.set((th.sideL + iw / 2) * MM, (yb + zHigh - 350 - 60) * MM, (-D / 2) * MM);
+      rod.position.set((wide.x + wide.w / 2) * MM, (yb + zHigh - 350 - 60) * MM, (-D / 2) * MM);
       rod.castShadow = true;
       rod.userData.part = "rod";
       g.add(rod);
@@ -345,7 +351,7 @@ export function createViewer(container, kitchen, opts = {}) {
     if (nDoors > 0) {
       const dw = corner ? W - blind - gap : (W - gap * nDoors) / nDoors;
       for (let i = 0; i < nDoors; i++) {
-        const left = nDoors === 1 ? true : i % 2 === 0;
+        const left = corner || globalThis.Cutlist.hingeLeft(i, nDoors);
         const xd = gap / 2 + i * (dw + gap);
         const pivot = new THREE.Group();
         pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
