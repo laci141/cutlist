@@ -458,13 +458,32 @@
   }
 
   /** Limits of the chosen doors that this cabinet does not meet: [{ code, ...numbers }], codes are translated in the app. */
+  /** Door sizes and positions as drilled: corner units have their own door width. */
+  function hingedFronts(cab, settings, t) {
+    if (cab.type !== "cornerBlind" && cab.type !== "cornerL") return doorFronts(cab, settings, t);
+    const gap = Number(settings.frontGap) || 3;
+    const W = Number(cab.width) || 0;
+    const D = Number(cab.depth) || 0;
+    const fl = frontLayout(cab, settings);
+    const w = cab.type === "cornerBlind" ? W - (Number(cab.blind) || D + 40) - gap : W - D - gap;
+    return Array.from({ length: doorCount(cab) }, () => ({ y: fl.doorTop, w, h: fl.doorH }));
+  }
+
   function doorChecks(cab, settings, materials) {
     const out = [];
     const kind = doorKind(cab);
     const wanted = DOOR_TYPES.includes(cab.doorType) ? cab.doorType : "overlay";
     if (wanted !== kind && doorCount(cab) > 0 && plainBox(cab)) out.push({ code: "fallback" });
-    if (kind !== "sliding" && kind !== "lift") return out;
     const t = roleThickness(cab, settings, materials);
+    if (doorCount(cab) > 0 && handleTypeOf(cab) !== "none" && cab.type !== "bed" && !TABLE_TYPES.includes(cab.type)) {
+      const front = hingedFronts(cab, settings, t)[0];
+      const h = doorHandleHoles({ ...cab, handleType: handleTypeOf(cab) }, front.w, front.h, settings, kind === "lift");
+      const sp = Number(cab.handleSpacing) || 128;
+      if (!h.fits) out.push({ code: "handleNone", sp });
+      else if (h.turned) out.push({ code: h.vertical ? "handleUpright" : "handleLevel", sp });
+      else if (h.moved) out.push({ code: "handleMoved" });
+    }
+    if (kind !== "sliding" && kind !== "lift") return out;
     const H = cabinetHeights(cab);
     const f = doorFronts(cab, settings, t)[0];
     if (kind === "sliding") {
@@ -1168,6 +1187,55 @@
   }
 
   /**
+   * Handle holes on a door of w x h: `edge` from the opening edge, `along` from the top edge
+   * (wall units: from the bottom edge). On a lift-up flap `edge` is x from the left.
+   * The set position is kept while the holes stay at least 8 mm inside the far edges, else they
+   * move in to 15 mm, or centre on a short door (moved). A bar longer than the door is turned
+   * the other way (turned); when it fits neither way, or is wider than a flap, no hole is
+   * drilled (fits = false).
+   */
+  function doorHandleHoles(c, w, h, set, flap) {
+    const KEEP = 8;
+    const given = (v) => v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v));
+    const type = c.handleType || "none";
+    const none = { vertical: false, fits: true, moved: false, turned: false, holes: [] };
+    if (type === "none") return none;
+    const bar = type === "bar";
+    const sp = bar ? Number(c.handleSpacing) || 128 : 0;
+    const top = given(c.handleTop) ? Number(c.handleTop) : Number(set.handleFromTop) || 60;
+    const side = given(c.handleSide) ? Number(c.handleSide) : Number(set.handleInset) || 35;
+    let moved = false;
+    // start of a span of `len` on a side of `size`
+    const inside = (v, len, size) => {
+      if (v <= size - KEEP - len + 0.05) return v;
+      moved = true;
+      return size - len - Math.min(15, (size - len) / 2);
+    };
+    if (flap) {
+      // a flap is pulled in the middle of its lower edge
+      if (bar && sp > w - 2 * KEEP) return { ...none, fits: false };
+      let along = h - Math.max(15, top);
+      if (along < KEEP) { along = Math.min(15, h / 2); moved = true; }
+      const holes = (bar ? [-sp / 2, sp / 2] : [0]).map((d) => ({ edge: w / 2 + d, along }));
+      return { ...none, moved, holes };
+    }
+    let vertical = (c.handleOrient || "v") === "v";
+    let turned = false;
+    if (bar && sp > (vertical ? h : w) - 2 * KEEP) {
+      if (sp > (vertical ? w : h) - 2 * KEEP) return { ...none, fits: false };
+      vertical = !vertical;
+      turned = true;
+    }
+    const lenAlong = bar && vertical ? sp : 0;
+    const lenEdge = bar && !vertical ? sp : 0;
+    const along = inside(top, lenAlong, h);
+    const edge = inside(side, lenEdge, w);
+    const holes = [{ edge, along }];
+    if (bar) holes.push({ edge: edge + lenEdge, along: along + lenAlong });
+    return { vertical, fits: true, moved, turned, holes };
+  }
+
+  /**
    * Handle holes on a drawer front of w x h, seen from the front (x from the left, y from the top edge).
    * Own drawer settings, each falls back when empty:
    *   drawerHandleOrient "v" | "h"  -> handleOrient (none saved: horizontal)
@@ -1255,9 +1323,7 @@
     const t = roleThickness(cab, settings, materials);
     const kind = doorKind(cab);
     const back = backPanel(cab, settings, t);
-    const corner = cab.type === "cornerBlind" || cab.type === "cornerL";
-    const cornerW = cab.type === "cornerBlind" ? W - (Number(cab.blind) || D + 40) - gap : W - D - gap;
-    const fronts = corner ? Array.from({ length: doors }, () => ({ y: fl.doorTop, w: cornerW, h: fl.doorH })) : doorFronts(cab, settings, t);
+    const fronts = hingedFronts(cab, settings, t);
     const hinges = fronts.length > 0 && kind !== "sliding" && kind !== "lift";
     const doorH = fronts.length ? fronts[0].h : fl.doorH;
     const doorTop = fronts.length ? fronts[0].y : fl.doorTop;
@@ -1453,25 +1519,11 @@
     function addHandle(part, c, set, onLeft, door) {
       const type = c.handleType || "none";
       if (type === "none") return;
-      const sp = Number(c.handleSpacing) || 128;
-      const wall = c.type === "wall";
-      const top = c.handleTop !== undefined && c.handleTop !== "" ? Number(c.handleTop) : set.handleFromTop;
-      const side = c.handleSide !== undefined && c.handleSide !== "" ? Number(c.handleSide) : set.handleInset;
       const push = (x, y) => part.holes.push({ kind: "handle", x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, d: 5, through: true });
-      if (door && doorKind(c) === "lift") {
-        // a flap is pulled in the middle of its lower edge
-        const y = part.h - Math.max(15, top);
-        if (type === "bar") { push(part.w / 2 - sp / 2, y); push(part.w / 2 + sp / 2, y); } else push(part.w / 2, y);
-      } else if (door) {
-        // y measured from the top edge (wall units: from the bottom edge), x from the opening edge
-        const yAt = (v) => (wall ? part.h - v : v);
-        const xAt = (v) => (onLeft ? v : part.w - v);
-        if ((c.handleOrient || "v") === "v") {
-          push(xAt(side), yAt(top));
-          if (type === "bar") push(xAt(side), yAt(top + sp));
-        } else {
-          push(xAt(side), yAt(top));
-          if (type === "bar") push(xAt(side + sp), yAt(top));
+      if (door) {
+        const flap = doorKind(c) === "lift";
+        for (const q of doorHandleHoles(c, part.w, part.h, set, flap).holes) {
+          push(flap || onLeft ? q.edge : part.w - q.edge, !flap && c.type === "wall" ? part.h - q.along : q.along);
         }
       } else {
         const r = drawerHandleHoles(c, part.w, part.h, set.handleFromTop);
@@ -1565,6 +1617,7 @@
     halfOverlayDoors,
     dividerSpan,
     drawerHandleHoles,
+    doorHandleHoles,
     drillPlan,
     drillDxf,
     jointPositions,
