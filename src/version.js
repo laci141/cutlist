@@ -13,7 +13,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const VERSION = "2026.12.31.5";
+  const VERSION = "2026.12.31.6";
 
   /** CHANGELOG.md text -> [{ version, date, body, groups: [{ name, items }] }], newest first. */
   function parseChangelog(text) {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-31 (6)
+
+### Fixed
+- A trim larger than half a board no longer freezes the page.
+- Parts without a real size are reported instead of disappearing; the parts table rejects 0.
+- Imported and stored projects can no longer inject markup; damaged saves are kept aside.
+- A unit written in an imported cell (60cm) is honoured.
+- Drawer boxes that do not fit give a warning; tall units split the worktop.
+- Links: whole door and drawer counts, no zero sizes. MCP: the piece limit counts real splits.
+
 ## 2026-12-31 (5)
 
 ### Fixed

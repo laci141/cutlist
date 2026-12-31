@@ -175,6 +175,19 @@
    * length (to be joined), as long as its width fits. Grain-locked pieces keep
    * their direction; others may be split along whichever side fits.
    */
+  function splitCount(it, sheet, settings) {
+    const trim = boardTrim(sheet, settings);
+    const W = sheet.length - 2 * trim;
+    const H = sheet.width - 2 * trim;
+    // the trim eats the whole board: nothing fits, and nothing can be split (W = 0 would give Infinity)
+    if (!(W > 0 && H > 0)) return 1;
+    const locked = it.grain && sheet.grain;
+    if (orientations(it, locked, W, H).length) return 1;
+    if (it.h <= H) return Math.max(1, Math.ceil(it.w / W));
+    if (!locked && it.w <= H) return Math.max(1, Math.ceil(it.h / W));
+    return 1;
+  }
+
   function splitOversize(items, sheet, settings) {
     const trim = boardTrim(sheet, settings);
     const W = sheet.length - 2 * trim;
@@ -184,10 +197,8 @@
     for (const it of items) {
       const locked = it.grain && sheet.grain;
       if (orientations(it, locked, W, H).length) { out.push(it); continue; }
-      let n = 0;
-      if (it.h <= H) n = Math.ceil(it.w / W);
-      else if (!locked && it.w <= H) n = Math.ceil(it.h / W);
-      if (!n || n < 2) { out.push(it); continue; }
+      const n = splitCount(it, sheet, settings);
+      if (n < 2) { out.push(it); continue; }
       const alongW = it.h <= H;
       for (let k = 1; k <= n; k++) {
         out.push({
@@ -233,7 +244,11 @@
   }
 
   function optimize(parts, sheet, settings) {
-    const joined = joinStrips(expandParts(parts).filter((i) => i.w > 0 && i.h > 0), sheet, settings);
+    const valid = (i) => Number.isFinite(i.w) && Number.isFinite(i.h) && i.w > 0 && i.h > 0;
+    const all = expandParts(parts);
+    // never dropped silently: a piece without a real size is reported with the ones that do not fit
+    const invalid = all.filter((i) => !valid(i));
+    const joined = joinStrips(all.filter(valid), sheet, settings);
     const split0 = splitOversize(joined, sheet, settings);
     const items = split0.items;
     let best = null;
@@ -258,7 +273,7 @@
         offcuts: sh.free.filter((r) => Math.min(r.w, r.h) >= minSide),
         utilization: sheetArea ? usedArea(sh) / sheetArea : 0,
       })),
-      unplaced,
+      unplaced: [...unplaced, ...invalid],
       sheetCount: sheets.length,
       partCount: items.reduce((n, i) => n + (i.strip ? i.strip.n : 1), 0),
       usedArea: used,
@@ -756,13 +771,21 @@
     const nl = Number(cab.drawerNL) > 0 ? Number(cab.drawerNL) : pickNominalLength(backPanel(cab, settings, { back: tBack, sideL: 18, sideR: 18, top: 18, bottom: 18 }).usable, settings.drawerClearance ?? 10);
     out.nl = nl;
     if (!nl) { out.warnings.push("noNL"); return out; }
+    const usable = backPanel(cab, settings, { back: tBack, sideL: 18, sideR: 18, top: 18, bottom: 18 }).usable;
+    if (nl > usable - (settings.drawerClearance ?? 10)) out.warnings.push("nlTooDeep");
+    const done = () => {
+      const fits = out.parts.filter((p) => p.length > 0 && p.width > 0);
+      if (fits.length < out.parts.length) out.warnings.push("boxTooSmall");
+      out.parts = fits;
+      return out;
+    };
     const LW = innerWidth;
     if (sys.kind === "metal") {
       const backH = sys.backH && sys.backH[cab.drawerHeight];
       out.parts.push({ name: "Drawer bottom", length: LW - sys.bottomW, width: nl - sys.bottomL, qty: drawers });
       if (backH > 0) out.parts.push({ name: "Drawer back", length: LW - sys.backW, width: backH, qty: drawers });
       else out.warnings.push("noBackHeight");
-      return out;
+      return done();
     }
     // wooden drawer box
     const frontH = frontLayout(cab, settings).drawerH;
@@ -773,7 +796,7 @@
     out.parts.push({ name: "Drawer side", length: len, width: boxH, qty: 2 * drawers });
     out.parts.push({ name: "Drawer front/back", length: inside, width: boxH - sys.recess - t, qty: 2 * drawers });
     out.parts.push({ name: "Drawer bottom", length: inside, width: len - 2 * t, qty: drawers });
-    return out;
+    return done();
   }
 
   function cabinetHardware(cab, settings, materials) {
@@ -1626,6 +1649,7 @@
     optimize,
     boardTrim,
     expandParts,
+    splitCount,
     cutSize,
     edgeLength,
     cabinetParts,

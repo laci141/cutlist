@@ -52,7 +52,7 @@
     const cabinets = data.cabinets.slice(0, MAX_CABINETS).flatMap((c) => {
       if (!c || !Object.prototype.hasOwnProperty.call(Cutlist.CABINET_DEFAULTS, c.type)) return [];
       const out = { ...Cutlist.CABINET_DEFAULTS[c.type], ...Cutlist.HANDLE_DEFAULT, ...Cutlist.LEG_DEFAULT, type: c.type, name: text(c.name, 60) };
-      for (const [k, max] of Object.entries(NUMBERS)) if (between(c[k], 0, max)) out[k] = c[k];
+      for (const [k, max] of Object.entries(NUMBERS)) if (between(c[k], ["width", "height", "depth"].includes(k) ? 50 : 0, max)) out[k] = ["shelves", "doors", "drawers", "rails", "legCount"].includes(k) ? Math.round(c[k]) : c[k];
       for (const [k, list] of Object.entries(CHOICES)) if (list.includes(c[k])) out[k] = c[k];
       for (const k of FLAGS) if (typeof c[k] === "boolean") out[k] = c[k];
       return [out];

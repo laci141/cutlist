@@ -159,29 +159,36 @@
     // one-piece worktop runs (floor units except tall), corners joined
     const runs = [];
     const hasTop = (c) => !TALL.includes(c.type);
-    const span = (wall) => {
-      const items = list(wall, "floor").filter(hasTop).map((c) => placements[c.id]);
-      if (!items.length) return null;
-      return { from: Math.min(...items.map((p) => p.from)), to: Math.max(...items.map((p) => p.to)), depth: Math.max(...items.map((p) => num(p.cabinet.depth))) + 40 };
+    // a tall unit between two worktop units cuts the run in two
+    const spans = (wall) => {
+      const out = [];
+      let tall = false;
+      for (const c of list(wall, "floor").slice().sort((x, y) => placements[x.id].from - placements[y.id].from)) {
+        if (!hasTop(c)) { if (out.length) out[out.length - 1].tallAfter = true; tall = true; continue; }
+        const p = placements[c.id];
+        const depth = num(p.cabinet.depth) + 40;
+        const last = out[out.length - 1];
+        if (last && !tall) { last.to = Math.max(last.to, p.to); last.depth = Math.max(last.depth, depth); }
+        else out.push({ from: p.from, to: p.to, depth, tallBefore: tall, tallAfter: false });
+        tall = false;
+      }
+      return out;
     };
-    const sA = walls.includes("A") ? span("A") : null;
-    const sB = walls.includes("B") ? span("B") : null;
-    const sC = walls.includes("C") ? span("C") : null;
-    const sI = walls.includes("I") ? span("I") : null;
-    const cornerB = (L.shape === "L" || L.shape === "U") && sA && sB;
-    const cornerC = L.shape === "U" && sA && sC;
-    if (sA) {
-      const from = cornerC ? 0 : Math.max(0, sA.from - OVERHANG);
-      const to = cornerB ? A : sA.to + OVERHANG;
-      runs.push({ wall: "A", from, length: to - from, depth: sA.depth });
+    const [sA, sB, sC, sI] = ["A", "B", "C", "I"].map((w) => (walls.includes(w) ? spans(w) : []));
+    const endA = sA[sA.length - 1];
+    const cornerB = (L.shape === "L" || L.shape === "U") && endA && !endA.tallAfter && sB[0] && !sB[0].tallBefore;
+    const cornerC = L.shape === "U" && sA[0] && !sA[0].tallBefore && sC[0] && !sC[0].tallBefore;
+    const left = () => OVERHANG;
+    const right = () => OVERHANG;
+    const add = (wall, s, from, to) => runs.push({ wall, from, length: to - from, depth: s.depth });
+    for (const s of sA) add("A", s, cornerC && s === sA[0] ? 0 : Math.max(0, s.from - left(s)), cornerB && s === endA ? A : s.to + right(s));
+    for (const [w, segs, joined] of [["B", sB, cornerB], ["C", sC, cornerC]]) {
+      for (const s of segs) {
+        const atCorner = joined && s === segs[0] && L.shape !== "galley";
+        add(w, s, atCorner ? sA[0].depth : s.from - left(s), s.to + right(s));
+      }
     }
-    for (const [w, sp, joined] of [["B", sB, cornerB], ["C", sC, cornerC]]) {
-      if (!sp) continue;
-      if (L.shape === "galley" && w === "B") { runs.push({ wall: "B", from: sp.from - OVERHANG, length: sp.to - sp.from + 2 * OVERHANG, depth: sp.depth }); continue; }
-      const from = joined ? sA.depth : sp.from - OVERHANG;
-      runs.push({ wall: w, from, length: sp.to + OVERHANG - from, depth: sp.depth });
-    }
-    if (sI) runs.push({ wall: "I", from: sI.from - OVERHANG, length: sI.to - sI.from + 2 * OVERHANG, depth: sI.depth });
+    for (const s of sI) add("I", s, s.from - left(s), s.to + right(s));
 
     const bounds = { w: Math.max(A, ...Object.values(placements).map((p) => p.rect[0] + p.rect[2])), h: Math.max(L.shape === "galley" ? galleyY : 0, L.shape === "L" || L.shape === "U" ? Math.max(B, L.shape === "U" ? C : 0) : 0, ...Object.values(placements).map((p) => p.rect[1] + p.rect[3])) };
     return { layout: L, walls: wallDefs, openings, placements, warnings, triangle, runs, bounds, galleyY, islandFront };

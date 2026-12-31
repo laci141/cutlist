@@ -263,7 +263,11 @@
       if (i <= header) return;
       if (parts.length >= MAX_ROWS) { skipped.push({ row: i + 1, code: "many" }); return; }
       const at = (f) => (c[f] >= 0 ? row[c[f]] ?? "" : "");
-      const size = (f) => Math.round(toNumber(at(f), unit) * factor * 10) / 10;
+      // a unit written in the cell ("60cm") wins over the unit chosen for the list
+      const size = (f) => {
+        const own = /\d\s*(mm|cm|m)\s*$/i.exec(String(at(f) ?? ""))?.[1].toLowerCase();
+        return Math.round(toNumber(at(f), own || unit) * (own ? { mm: 1, cm: 10, m: 1000 }[own] : factor) * 10) / 10;
+      };
       const [length, width] = [size("length"), size("width")];
       if (!(length > 0 && width > 0)) { skipped.push({ row: i + 1, code: "size" }); return; }
       if (length > MAX_SIZE || width > MAX_SIZE) { skipped.push({ row: i + 1, code: "large" }); return; }

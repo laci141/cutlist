@@ -74,7 +74,7 @@ export function planBoards(parts: Part[], boards: Board[], settings: Settings, i
     const board = byId.get(p.material ?? "carcass");
     if (!board) throw new Error(`Unknown board "${p.material}". Known boards: ${[...byId.keys()].join(", ")}. Add it in "boards".`);
     // an oversize part is split, so it counts as several pieces
-    pieces += p.qty * Math.max(1, Math.ceil(Math.max(p.length, p.width) / Math.max(board.length, board.width)));
+    pieces += p.qty * Cutlist.splitCount({ w: p.length, h: p.width, grain: p.grain }, board, merged);
   }
   if (pieces > MAX_PIECES) throw new Error(`Too many pieces (${pieces}); the limit is ${MAX_PIECES}. Split the job into several calls.`);
 
@@ -179,6 +179,8 @@ export async function buildFurniture(units: Unit[], boards: Board[], settings: S
       const box = Cutlist.drawerBoxParts(cab, cab.width - t(roles.sideL) - t(roles.sideR), merged);
       if (box.warnings.includes("noNL")) warnings.push(`${cab.name}: too shallow for any drawer runner length, no drawer boxes generated.`);
       if (box.warnings.includes("noBackHeight")) warnings.push(`${cab.name}: unknown drawer back height, no drawer backs generated.`);
+      if (box.warnings.includes("nlTooDeep")) warnings.push(`${cab.name}: the drawer runner is too long for the cabinet depth.`);
+      if (box.warnings.includes("boxTooSmall")) warnings.push(`${cab.name}: too small, some drawer box pieces were left out.`);
     }
     if (Cutlist.halfOverlayDoors(cab).length) {
       warnings.push(`${cab.name}: an upright divider is included in the parts list. The doors hinged on it need half overlay hinges (hingesHalf).`);

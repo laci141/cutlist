@@ -153,9 +153,21 @@
   let state = migrate(load(STORE_CURRENT)) || defaultState();
 
   /** Fills fields added in later versions (legs, handles, material roles, edge bands) into older projects. */
+  /** Imported or stored text must never become markup: many templates put values straight into the page. */
+  function clean(v) {
+    if (typeof v === "string") return v.replace(/[<>"]/g, (c) => ({ "<": "‹", ">": "›", '"': "”" })[c]);
+    if (Array.isArray(v)) return v.filter((x) => x !== null).map(clean);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]));
+    return v;
+  }
+
   function migrate(st) {
-    if (!st || !Array.isArray(st.cabinets)) return st;
-    if (!Array.isArray(st.materials)) st.materials = [];
+    if (!st || typeof st !== "object" || Array.isArray(st)) return null;
+    const base = defaultState();
+    st = clean(st);
+    st.settings = { ...base.settings, ...st.settings };
+    for (const k of ["parts", "cabinets"]) if (!Array.isArray(st[k])) st[k] = [];
+    if (!Array.isArray(st.materials)) st.materials = base.materials;
     if (!st.materials.some((m) => m.id === "worktop")) st.materials.push(defaultWorktop());
     if (!st.materials.some((m) => m.id === "drawer16")) st.materials.push(defaultDrawerBoard());
     if (st.settings && st.settings.drawerClearance === undefined) st.settings.drawerClearance = 10;
@@ -179,7 +191,14 @@
   function load(key) {
     try {
       const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        // keep the damaged text: the next save would overwrite it
+        localStorage.setItem(`${key}.corrupt.${Date.now()}`, raw);
+        return null;
+      }
     } catch {
       return null;
     }
@@ -1154,7 +1173,7 @@
       if (sys && sys.kind === "metal") {
         const codes = Object.keys(sys.backH || {});
         const cur = codes.includes(form.drawerHeight.value) ? form.drawerHeight.value : codes.includes(c.drawerHeight) && !form.drawerHeight.dataset.init ? c.drawerHeight : codes[0];
-        form.drawerHeight.innerHTML = codes.map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${k} · ${t("dr.backH", { h: sys.backH[k] })}${sys.verified[k] ? "" : " ⚠"}</option>`).join("");
+        form.drawerHeight.innerHTML = codes.map((k) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(k)} · ${t("dr.backH", { h: sys.backH[k] })}${sys.verified[k] ? "" : " ⚠"}</option>`).join("");
         form.drawerHeight.dataset.init = "1";
       }
       form.mat_drawer.disabled = !sys;
@@ -1245,6 +1264,8 @@
     const warn = [];
     if (box.warnings.includes("noNL")) warn.push(t("dr.warnNL"));
     if (box.warnings.includes("noBackHeight")) warn.push(t("dr.warnBack"));
+    if (box.warnings.includes("nlTooDeep")) warn.push(t("dr.warnDeep"));
+    if (box.warnings.includes("boxTooSmall")) warn.push(t("dr.warnSmall"));
     const unverified = sys.kind === "metal" ? !sys.verified[cab.drawerHeight] : !sys.verified.recess;
     const text = box.nl ? t("dr.info", { sys: sys.label, nl: box.nl, d: fmt(depth, 1), c: fmt(state.settings.drawerClearance ?? 10), lw: fmt(innerWidth(cab), 1) }) : "";
     return `<p class="hint">${esc(text)}${unverified ? ` <b style="color:#fcd34d">⚠ ${esc(t("dr.checkBlum"))}</b>` : ""}</p>${warn.length ? `<p class="warn-box">${warn.map(esc).join("<br>")}</p>` : ""}`;
@@ -2057,7 +2078,12 @@
         if (f === "grain") part.grain = e.target.checked;
         else if (f === "name" || f === "material") part[f] = e.target.value;
         else if (f === "qty") part.qty = Math.max(1, Math.round(num(e.target.value, 1)));
-        else part[f] = Math.max(0, num(e.target.value));
+        else if (num(e.target.value) > 0) part[f] = num(e.target.value);
+        else {
+          e.target.value = part[f];
+          toast(t("part.badSize"));
+          return;
+        }
         commit();
       });
       tr.addEventListener("click", (e) => {
@@ -2496,7 +2522,7 @@
       <div class="glass-panel">
         <h2>${t("proj.saved")}</h2>
         ${names.length ? `<div class="table-wrap"><table><thead><tr><th>${t("f.name")}</th><th class="num">${t("f.cabinets")}</th><th class="num">${t("f.partsCount")}</th><th></th></tr></thead>
-          <tbody>${names.map((n) => `<tr data-name="${esc(n)}"><td>${esc(n)}</td><td class="num">${projects[n].cabinets.length}</td><td class="num">${projects[n].parts.length}</td>
+          <tbody>${names.map((n) => `<tr data-name="${esc(n)}"><td>${esc(n)}</td><td class="num">${(projects[n]?.cabinets || []).length}</td><td class="num">${(projects[n]?.parts || []).length}</td>
             <td style="display:flex;gap:6px;justify-content:flex-end"><button class="btn" type="button" data-open>${t("btn.open")}</button><button class="btn danger" type="button" data-del>${t("btn.delete")}</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">${t("proj.nothing")}</p>`}
       </div>`;
 
