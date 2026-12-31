@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31 (5)
+
+### Fixed
+- Handle holes no longer fall off a low or narrow door: the handle moves in, is turned when the bar is longer than the door, or is left out with a warning when it fits neither way.
+
 ## 2026-12-31 (4)
 
 ### Added

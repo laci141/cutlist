@@ -206,13 +206,12 @@ export function createViewer(container, kitchen, opts = {}) {
     return mesh;
   }
 
-  /** Door handle centre: distance along the door height and from the opening edge. */
-  function handlePos(cab, doorH) {
-    const sp = cab.handleType === "bar" ? cab.handleSpacing : 0;
-    const top = Number.isFinite(cab.handleTop) ? cab.handleTop : 60;
-    const side = Number.isFinite(cab.handleSide) ? cab.handleSide : 35;
-    const vertical = cab.handleOrient !== "h";
-    return { vertical, along: Math.min(doorH - 10, vertical ? top + sp / 2 : top), across: vertical ? side : side + sp / 2 };
+  /** Door handle centre and direction, from the same holes as the drilling plan; null = no hole. */
+  function handlePos(cab, doorW, doorH, flap) {
+    const h = globalThis.Cutlist.doorHandleHoles(cab, doorW, doorH, {}, flap);
+    if (!h.holes.length) return null;
+    const mid = (k) => h.holes.reduce((a, q) => a + q[k], 0) / h.holes.length;
+    return { vertical: h.vertical, along: mid("along"), across: mid("edge") };
   }
 
   /** Bar handle (2 posts) or knob, centred at (x, y) on a front of thickness tf. */
@@ -371,18 +370,20 @@ export function createViewer(container, kitchen, opts = {}) {
         if (cab.doorType === "lift") {
           pivot.position.set(xd * MM, doorTop * MM, 0);
           box(pivot, 0, -dh, z, dw, dh, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
-          handle(pivot, cab.handleType, cab.handleSpacing, dw / 2, -dh + Math.max(15, cab.handleTop), z + tf, false);
+          const lp = handlePos(cab, dw, dh, true);
+          if (lp) handle(pivot, cab.handleType, cab.handleSpacing, lp.across, -lp.along, z + tf, false);
           animated.push({ kind: "lift", obj: pivot, target: -DOOR_OPEN, value: 0 });
           continue;
         }
         const left = corner || globalThis.Cutlist.hingeLeft(i, nDoors);
         pivot.position.set((left ? xd : xd + dw) * MM, 0, 0);
         box(pivot, left ? 0 : -dw, doorTop - dh, z, dw, dh, tf, m("front"), tag("door", i + 1, [0, 0, 1]));
-        // handle centre from the first hole (from top; wall units from bottom) and the side distance
-        const hp = handlePos(cab, dh);
-        const hy = cab.type === "wall" ? doorTop - dh + hp.along : doorTop - hp.along;
-        const hx = hp.across;
-        handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - hx : -dw + hx, hy, z + tf, hp.vertical);
+        // wall units measure from the bottom edge
+        const hp = handlePos(cab, dw, dh, false);
+        if (hp) {
+          const hy = cab.type === "wall" ? doorTop - dh + hp.along : doorTop - hp.along;
+          handle(pivot, cab.handleType, cab.handleSpacing, left ? dw - hp.across : -dw + hp.across, hy, z + tf, hp.vertical);
+        }
         animated.push({ kind: "door", obj: pivot, target: left ? -DOOR_OPEN : DOOR_OPEN, value: 0 });
       }
     }
