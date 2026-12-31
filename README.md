@@ -35,6 +35,9 @@ https://cutlist-44l.pages.dev/
 - **Export**: cut list CSV and sheet layout CSV (Excel-friendly: `;` separator, UTF-8 BOM), printable cutting plan, printable part labels, project file (JSON).
 - **3D export**: SketchUp (.skp, 2017 format, millimetres, named components) and STL. Changes made in SketchUp do not come back into the cut list.
 - **Furniture links**: `#p=…` after the address holds the furniture itself (compressed, nothing is stored on a server); the MCP server writes such links.
+- **Dividers**: more than two doors get an upright divider behind every second door gap, with shelves per compartment and half overlay hinges in the hardware list.
+- **Carcass joints**: Confirmat screws or dowels in the drilling plan and the DXF (off by default).
+- **Cut size without edge band**: optional, for edge banding without pre-milling.
 - **Doors and drawers in one cabinet**: drawers below or above the doors, height of the drawer part adjustable.
 - **Projects**: save several projects in the browser, open and delete them.
 - **Languages**: Hungarian, English, Romanian, German (HU / EN / RO / DE switch top right; remembers your choice, first visit follows the browser language).

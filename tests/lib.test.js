@@ -303,7 +303,8 @@ test("Blum runner screws come from the cabinet profile tables", () => {
 test("DXF has outlines, circles on hole layers and a valid end", () => {
   const plan = drillPlan({ id: "b", type: "base", width: 600, height: 720, depth: 560, shelves: 1, doors: 1, drawers: 0, handleType: "knob" }, DS, []);
   const dxf = drillDxf([{ name: "B", plan }]);
-  assert.match(dxf, /^0\r\nSECTION\r\n2\r\nENTITIES/);
+  assert.match(dxf, /^999\r\n[^\r]*millimetres\r\n0\r\nSECTION\r\n2\r\nHEADER/);
+  assert.match(dxf, /\r\n0\r\nSECTION\r\n2\r\nENTITIES/);
   assert.match(dxf, /CUP_D35_13/);
   assert.match(dxf, /HANDLE_D5_THROUGH/);
   assert.ok(dxf.trim().endsWith("EOF"));

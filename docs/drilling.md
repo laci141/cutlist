@@ -16,6 +16,15 @@ hole type for CNC.
 | Handles | Ø5 through; bar handles at the chosen hole spacing, knobs one hole; door handles at "handle from door edge" / "from top" | app settings |
 | Runner screws (TANDEMBOX antaro 578M) | from the front edge, by NL: 270: 19, 37, 133 · 300–350: 19, 37, 133, 165 · 400: 19, 37, 165, 229 · 450: 19, 37, 165, 261 · 500–650: 19, 37, 261, 293 | Blum cme108331 p42 |
 | Runner screws (LEGRABOX 750) | 270: 19, 37, 69, 197 · 300–350: 19, 37, 69, 229, 261 · 400–500: 19, 37, 69, 243, 261, 293 · 550–650: + 357 | Blum cme172774 p74 |
+| Dividers (more than two doors) | behind every second door gap; pin and plate holes that meet from both faces are drilled once, through | app rule |
+| Confirmat 7 × 50 (optional) | Ø7 through the face board, Ø5 in the edge, depth 52 mm minus the face board | core 5 mm, shank 7 mm (screw data) |
+| Dowel 8 × 30 (optional) | 12 mm in the face, 20 mm in the edge (2 mm for glue) | common dowel practice |
+| Joint positions | 37 mm from the front and back, at most 240 mm apart; top rails 25 mm from their edges | System 32 / app rule |
+
+DXF: R12, 1 unit = 1 mm. `OUTLINE` holds one closed polyline per part, every
+hole type and depth has its own layer. `EDGE_…` layers show holes in the board
+edge as lines: they are not drilled from the face. The middle or hat shelf of
+tall units and wardrobes gets no joint holes, because its height is free.
 
 ⚠ The height of the runner screws in the side ("runner holes above opening
 bottom", default 33 mm) is an app assumption: check it with the Blum drilling
